@@ -375,6 +375,10 @@ type Candidate struct {
 	Path       string
 	MessageID  string
 	Delivered  int64
+	Date       time.Time
+	Subject    string
+	From       string
+	Spam       bool
 }
 
 // DeliveredSince は、patterns に一致するフォルダで、since 以降に取り込んだメールを返す。
@@ -393,7 +397,8 @@ func (db *DB) DeliveredSince(ctx context.Context, patterns []string, since int64
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := db.sql.QueryContext(ctx, `SELECT m.id, f.path, m.mkey, m.path, m.message_id, m.delivered
+	rows, err := db.sql.QueryContext(ctx, `SELECT m.id, f.path, m.mkey, m.path, m.message_id, m.delivered,
+		m.date, m.subject, m.from_disp, m.spam
 		FROM messages m JOIN folders f ON f.id = m.folder_id
 		WHERE m.folder_id IN (`+placeholders(len(ids))+`) AND m.delivered >= ? ORDER BY m.delivered`, append(ids, since)...)
 	if err != nil {
@@ -403,9 +408,12 @@ func (db *DB) DeliveredSince(ctx context.Context, patterns []string, since int64
 	var out []Candidate
 	for rows.Next() {
 		var c Candidate
-		if err := rows.Scan(&c.ID, &c.FolderPath, &c.MKey, &c.Path, &c.MessageID, &c.Delivered); err != nil {
+		var date int64
+		if err := rows.Scan(&c.ID, &c.FolderPath, &c.MKey, &c.Path, &c.MessageID, &c.Delivered,
+			&date, &c.Subject, &c.From, &c.Spam); err != nil {
 			return nil, err
 		}
+		c.Date = time.Unix(date, 0)
 		out = append(out, c)
 	}
 	return out, rows.Err()

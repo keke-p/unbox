@@ -80,6 +80,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /folder/{id}", s.folder)
 	authed.HandleFunc("GET /search", s.search)
 	authed.HandleFunc("GET /m/{id}", s.message)
+	authed.HandleFunc("GET /open", s.open)
 	authed.HandleFunc("GET /m/{id}/html", s.messageHTML)
 	authed.HandleFunc("GET /m/{id}/att/{n}", s.attachment)
 	authed.HandleFunc("GET /m/{id}/raw", s.raw)
@@ -242,6 +243,8 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	target := fmt.Sprintf("/folder/%d", folders[0].ID)
 	if n := r.URL.Query().Get("notice"); n != "" {
 		target += "?notice=" + url.QueryEscape(n)
+	} else if e := r.URL.Query().Get("err"); e != "" {
+		target += "?err=" + url.QueryEscape(e)
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }

@@ -10,7 +10,8 @@
 | 1 | 索引器・検索 CLI・評価ツール | **実装済み**。合成データで受け入れ基準を満たす。実データでの評価は未実施 |
 | 2 | 読み取り専用の Web UI、パスキー認証、HTML の安全な表示 | **実装済み**。合成データとヘッドレス Chrome で確認。Traefik 経由の実機確認は未実施 |
 | 3 | 操作（既読・フラグ・移動・削除・迷惑メール判定）、作成・送信、判定のシャドーモード | **実装済み**。インメモリの IMAP / SMTP で確認。VPS に対しては未確認 |
-| 4〜5 | 通知、Roundcube の停止 | 未着手 |
+| 4 | 通知（ntfy。apppt と共有）と死活監視 | **実装済み**。本物の ntfy（コンテナ）で権限の境界まで確認。スマホでの受信は未確認 |
+| 5 | Roundcube の停止 | 未着手 |
 
 ## 使い方
 
@@ -71,6 +72,21 @@ bin/unbox judge report    # VPS 側の結果（X-Spam-Probability）と振り分
 - `X-Unbox-Trusted` が付いたメール（procmail が許可した差出人）は判定しない。
 - 判定の記録（`UNBOX_JUDGE_DB`）は作り直せないので、バックアップの対象にする。
 
+### 通知（段階4）
+
+```sh
+bin/unbox notify test     # 試しに1件送る
+bin/unbox notify run      # INBOX の新着を通知し、同期が止まったら mail-alert に知らせる
+```
+
+- ntfy は apppt と共有する（SPEC 8章）。共有の ntfy に Unbox 用のユーザーを作る：
+  ```sh
+  ntfy user add unbox && ntfy access unbox 'mail-*' write-only && ntfy token add unbox   # → secrets/ntfy_token
+  ntfy user add owner && ntfy access owner 'apps-*' read-only && ntfy access owner 'mail-*' read-only
+  ```
+- 持ち歩くスマホの ntfy アプリには、`phone` ではなく `owner` を登録し、`mail-new` と `mail-alert` を購読する（`apps-*` も引き続き受けられる）。
+- 通知には差出人・件名とリンクだけを載せる（`UNBOX_NOTIFY_MINIMAL=1` なら「新着メール」だけ）。本文は載せない。
+
 ### 検索の構文
 
 | 書き方 | 意味 |
@@ -128,6 +144,7 @@ internal/web/         Web UI（サーバー側レンダリング。JS はパス�
 internal/ops/         操作サービス（IMAP / SMTP、操作のあとの同期、HTTP API とクライアント）
 internal/compose/     送信するメールの組み立て（返信・全員に返信・転送）
 internal/judge/       迷惑メールの判定（llmfilter を呼ぶ）と、VPS 側との突き合わせ
+internal/notify/      新着の通知と死活監視（ntfy）
 deploy/               mbsync / goimapnotify / 環境変数の設定例
 ```
 

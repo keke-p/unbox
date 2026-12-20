@@ -71,6 +71,28 @@ services:
       - ./llmfilter/conf:/config/llmfilter:ro
     networks: [default]
 
+  # 通知（段階4）：新着メールと死活監視を、apppt と共有の ntfy に送る。ntfy の発行トークンだけを持つ。
+  # メールの本文・Maildir は読まない（索引の件名・差出人だけを使う）。
+  notify:
+    build: .
+    command: ["notify", "run"]
+    env_file: unbox.env
+    environment:
+      UNBOX_NTFY_URL: http://ntfy:80
+      UNBOX_NTFY_TOKEN_FILE: /run/secrets/ntfy_token
+      UNBOX_NOTIFY_DB: /data/notify/notify.db
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets: [ntfy_token]
+    volumes:
+      - index:/data/index
+      - notify:/data/notify     # 通知の記録（二度通知しないため）
+    networks: [default, ntfy]
+    healthcheck:
+      disable: true
+
   # 同期（段階0。要検証）。IMAP の認証情報はここだけに渡す。
   sync:
     build:
@@ -91,6 +113,7 @@ volumes:
   index:
   state:
   judge:
+  notify:
 
 secrets:
   imap_password:
@@ -99,9 +122,13 @@ secrets:
     file: ./secrets/ops_token
   llmfilter_key:
     file: ./secrets/llmfilter_key
+  ntfy_token:                   # 共有の ntfy で `ntfy token add unbox` して得た tk_...（mail-* への書き込みのみ）
+    file: ./secrets/ntfy_token
 
 networks:
   traefik:
     external: true
   internal:
     internal: true              # Web UI と操作サービスの間だけ。外には出ない
+  ntfy:
+    external: true              # 共有の ntfy（apppt と共有。独立した Compose で動かす）の内部ネットワーク

@@ -122,6 +122,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 // エラーは URL にコードだけを載せる（任意の文章を差し込んだリンクを作られないように）。詳細はログに出す。
 var errorTexts = map[string]string{
 	"notfound": ops.ErrNotFound.Error(),
+	"gone":     "通知のメールが見つかりません（移動・削除されたか、まだ同期されていません）。",
 	"failed":   "操作できませんでした。時間をおいてやり直してください（詳細はサーバーのログにあります）。",
 }
 
@@ -372,4 +373,24 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 		target = fmt.Sprintf("/m/%d?notice=sent", f.ForwardID)
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// open は通知のリンク先。ID のメールの Message-ID が一致すればそれを、
+// 一致しなければ（再索引で ID が変わった・移動した）Message-ID で探して開く。
+func (s *Server) open(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	mid := q.Get("mid")
+	if id, err := strconv.ParseInt(q.Get("id"), 10, 64); err == nil {
+		if h, err := s.Index.Message(r.Context(), id); err == nil && (mid == "" || h.MessageID == mid) {
+			http.Redirect(w, r, fmt.Sprintf("/m/%d", id), http.StatusSeeOther)
+			return
+		}
+	}
+	if mid != "" {
+		if ids, err := s.Index.MessageIDsByMessageID(r.Context(), mid); err == nil && len(ids) > 0 {
+			http.Redirect(w, r, fmt.Sprintf("/m/%d", ids[0]), http.StatusSeeOther)
+			return
+		}
+	}
+	http.Redirect(w, r, "/?err=gone", http.StatusSeeOther)
 }

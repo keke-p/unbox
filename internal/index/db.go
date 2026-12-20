@@ -181,3 +181,40 @@ func (db *DB) Optimize(ctx context.Context) error {
 	_, err := db.sql.ExecContext(ctx, `PRAGMA optimize`)
 	return err
 }
+
+// MetaLastIndexOK は全体の同期（unbox index）が最後に成功した時刻（UNIX 秒）の鍵。
+const MetaLastIndexOK = "last_index_ok"
+
+// SetMeta は meta に値を保存する。
+func (db *DB) SetMeta(ctx context.Context, key, value string) error {
+	_, err := db.sql.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+// Meta は meta の値を返す。無ければ空。
+func (db *DB) Meta(ctx context.Context, key string) (string, error) {
+	var v string
+	err := db.sql.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+// MessageIDsByMessageID は Message-ID が一致するメールの ID を、新しい順に返す（通知のリンク用）。
+func (db *DB) MessageIDsByMessageID(ctx context.Context, mid string) ([]int64, error) {
+	rows, err := db.sql.QueryContext(ctx, `SELECT id FROM messages WHERE message_id = ? ORDER BY delivered DESC`, mid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}

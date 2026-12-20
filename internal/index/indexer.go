@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +98,12 @@ func (ix *Indexer) Run(ctx context.Context, onlyFolders ...string) (*SyncResult,
 		}
 	}
 	res.Duration = time.Since(start)
+	if len(onlyFolders) == 0 {
+		// 全体の同期が成功した時刻（死活監視に使う。フォルダだけの同期では更新しない）
+		if err := ix.DB.SetMeta(ctx, MetaLastIndexOK, strconv.FormatInt(time.Now().Unix(), 10)); err != nil {
+			return res, err
+		}
+	}
 	return res, nil
 }
 

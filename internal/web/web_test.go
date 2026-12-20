@@ -462,3 +462,27 @@ func TestFlowLimit(t *testing.T) {
 		t.Errorf("flow limit: %d", last)
 	}
 }
+
+func TestOpenFromNotification(t *testing.T) {
+	e := setup(t)
+	e.enroll(newAuthenticator(t))
+	id := e.ids["請求書の件"]
+	cases := []struct{ q, want string }{
+		{"?id=" + itoa(id) + "&mid=%3Ca%40x%3E", "/m/" + itoa(id)},            // ID と Message-ID が一致
+		{"?id=99999&mid=%3Ca%40x%3E", "/m/" + itoa(id)},                       // ID が変わった（再索引）→ Message-ID で探す
+		{"?id=" + itoa(e.ids["お知らせ"]) + "&mid=%3Ca%40x%3E", "/m/" + itoa(id)}, // 別のメールの ID → Message-ID を優先
+		{"?id=99999&mid=%3Cnone%40x%3E", "/?err=gone"},
+	}
+	for _, c := range cases {
+		rec := e.get("/open" + c.q)
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != c.want {
+			t.Errorf("open%s: %d %s, want %s", c.q, rec.Code, rec.Header().Get("Location"), c.want)
+		}
+	}
+	// 未ログインならログインのあとに戻る
+	e.cookies = map[string]*http.Cookie{}
+	rec := e.get("/open?id=1&mid=%3Ca%40x%3E")
+	if !strings.HasPrefix(rec.Header().Get("Location"), "/login?next=%2Fopen%3Fid%3D1") {
+		t.Errorf("unauth open: %s", rec.Header().Get("Location"))
+	}
+}

@@ -65,6 +65,18 @@ type Config struct {
 	JudgeFolders  []string      // 判定するフォルダ（UNBOX_JUDGE_FOLDERS、既定 INBOX）
 	JudgeInterval time.Duration // 新着を確かめる間隔（UNBOX_JUDGE_INTERVAL、既定 15s）
 	TrustedHeader string        // 判定しない印のヘッダ（UNBOX_TRUSTED_HEADER、既定 X-Unbox-Trusted）
+
+	// 通知（段階4）。ntfy は apppt と共有する。Unbox は mail-* にだけ書き込めるトークンを使う
+	NtfyURL        string        // UNBOX_NTFY_URL（例: http://ntfy:80）
+	NtfyTokenFile  string        // UNBOX_NTFY_TOKEN_FILE（発行用トークン tk_...）
+	NotifyTopic    string        // UNBOX_NOTIFY_TOPIC（既定 mail-new）
+	AlertTopic     string        // UNBOX_ALERT_TOPIC（既定 mail-alert）
+	NotifyDB       string        // UNBOX_NOTIFY_DB（通知の記録）
+	NotifyFolders  []string      // UNBOX_NOTIFY_FOLDERS（既定 INBOX）
+	NotifyMaxAge   time.Duration // UNBOX_NOTIFY_MAX_AGE（これより古い日付のメールは通知しない。既定 24h）
+	NotifyMinimal  bool          // UNBOX_NOTIFY_MINIMAL=1 なら差出人・件名を載せない
+	NotifyInterval time.Duration // UNBOX_NOTIFY_INTERVAL（既定 5s）
+	AlertStale     time.Duration // UNBOX_ALERT_STALE（全体の同期がこれより長く成功していなければ知らせる。既定 45m）
 }
 
 // SpamRule はヘッダ名と、値の前方一致（大文字小文字を区別しない）。
@@ -111,6 +123,17 @@ func Load() Config {
 		JudgeFolders:  list(env("UNBOX_JUDGE_FOLDERS", "INBOX")),
 		JudgeInterval: durEnv("UNBOX_JUDGE_INTERVAL", 15*time.Second),
 		TrustedHeader: env("UNBOX_TRUSTED_HEADER", "X-Unbox-Trusted"),
+
+		NtfyURL:        os.Getenv("UNBOX_NTFY_URL"),
+		NtfyTokenFile:  os.Getenv("UNBOX_NTFY_TOKEN_FILE"),
+		NotifyTopic:    env("UNBOX_NOTIFY_TOPIC", "mail-new"),
+		AlertTopic:     env("UNBOX_ALERT_TOPIC", "mail-alert"),
+		NotifyDB:       env("UNBOX_NOTIFY_DB", "./data/notify.db"),
+		NotifyFolders:  list(env("UNBOX_NOTIFY_FOLDERS", "INBOX")),
+		NotifyMaxAge:   durEnv("UNBOX_NOTIFY_MAX_AGE", 24*time.Hour),
+		NotifyMinimal:  boolEnv("UNBOX_NOTIFY_MINIMAL"),
+		NotifyInterval: durEnv("UNBOX_NOTIFY_INTERVAL", 5*time.Second),
+		AlertStale:     durEnv("UNBOX_ALERT_STALE", 45*time.Minute),
 	}
 	c.SMTPUser = env("UNBOX_SMTP_USER", c.IMAPUser)
 	c.SMTPPasswordFile = env("UNBOX_SMTP_PASSWORD_FILE", c.IMAPPasswordFile)

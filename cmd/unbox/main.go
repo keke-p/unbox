@@ -70,6 +70,8 @@ func main() {
 		err = cmdOps(ctx, cfg)
 	case "judge":
 		err = cmdJudge(ctx, cfg, args)
+	case "notify":
+		err = cmdNotify(ctx, cfg, args)
 	case "devcorpus":
 		err = cmdDevCorpus(args)
 	case "help", "-h", "--help":
@@ -111,6 +113,7 @@ commands:
   healthcheck                          Web UI の /healthz を確かめる（Docker の HEALTHCHECK 用）
   ops                                  操作サービス（IMAP / SMTP）を起動する。Web UI からだけ呼ぶ
   judge [run|once|report]              迷惑メールの判定（シャドーモード）。report で VPS 側と突き合わせる
+  notify [run|once|test]               新着メールの通知と死活監視（ntfy）。test で試しに1件送る
   devcorpus -out DIR [-n N]            テスト用の合成メールと基準値ファイルを作る
 
 environment:
