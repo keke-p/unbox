@@ -11,7 +11,9 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags="-s -w" -o /out/unbox ./cmd/unbox
 
 FROM python:3-slim
-RUN useradd --uid 10002 --create-home unbox
+# UID は全コンテナで 65532 にそろえる（共有ボリュームに書き込むため）
+RUN useradd --uid 65532 --create-home unbox \
+    && mkdir -p /data/mail /data/index /data/state /data/judge /data/notify && chown -R 65532:65532 /data
 COPY --from=build /out/unbox /usr/local/bin/unbox
 COPY deploy/judge/entrypoint.sh /usr/local/bin/entrypoint.sh
 ENV UNBOX_MAILDIR=/data/mail UNBOX_DB=/data/index/unbox.db UNBOX_JUDGE_DB=/data/judge/judge.db \

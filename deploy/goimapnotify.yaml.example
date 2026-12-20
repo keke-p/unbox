@@ -2,14 +2,15 @@
 # 要検証：goimapnotify のバージョンごとの書式（この例は 2.4 系の YAML）。
 # onNewMail はシェル経由で実行される。フォルダ名に空白・& を含むものはここで扱わず、定期同期に任せる。
 configurations:
-  - host: vps.example.net
+  - host: mail.example.net         # TLS 証明書の名前に合わせる（docs/stage0.md の 1-2）
     port: 993
     tls: true
     tlsOptions:
       rejectUnauthorized: true
     username: alice
     passwordCMD: "cat /run/secrets/imap_password"
+    # Importants は手で移すフォルダなので IDLE しない（SPEC 2章）。それ以外は定期同期に任せる
     boxes:
       - mailbox: INBOX
-        onNewMail: "mbsync vps:INBOX && unbox index -q -folder INBOX"
+        onNewMail: "mbsync -c /config/mbsyncrc -q vps:INBOX && unbox index -q -folder INBOX"
         onNewMailPost: SKIP

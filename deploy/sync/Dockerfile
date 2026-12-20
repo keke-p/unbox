@@ -10,9 +10,11 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags="-s -w" -o /out/unbox ./cmd/unbox
 
 FROM debian:stable-slim
+# UID は全コンテナで 65532 にそろえる（共有ボリュームに書き込むため）
 RUN apt-get update && apt-get install -y --no-install-recommends isync ca-certificates tini \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --uid 10001 --create-home unbox
+    && useradd --uid 65532 --create-home unbox \
+    && mkdir -p /data/mail /data/index /data/state /data/judge /data/notify && chown -R 65532:65532 /data
 COPY --from=build /go/bin/goimapnotify /usr/local/bin/goimapnotify
 COPY --from=build /out/unbox /usr/local/bin/unbox
 COPY deploy/sync/entrypoint.sh /usr/local/bin/entrypoint.sh
