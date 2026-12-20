@@ -1,0 +1,9 @@
+{{define "content"}}
+<section class="card">
+  <h1>{{.App}}</h1>
+  <p>パスキーでログインします。</p>
+  <button id="login" class="primary" data-next="{{.Next}}">パスキーでログイン</button>
+  <p id="status" class="status" role="status"></p>
+  <noscript><p class="error">ログインには JavaScript が必要です。</p></noscript>
+</section>
+{{end}}

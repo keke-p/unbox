@@ -1,0 +1,28 @@
+{{define "content"}}
+<div class="list-head">
+  <h1>{{.Title}}</h1>
+  {{if .Hits}}<span class="meta">{{.Total}}件{{if .Query}}（{{ms .Elapsed}}）{{end}}</span>{{end}}
+</div>
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+{{if and .Query (not .Hits) (not .Error)}}<p class="empty">見つかりませんでした。</p>{{end}}
+{{if and (not .Query) (not .Hits) (not .Error)}}<p class="empty">メールはありません。</p>{{end}}
+<ul class="messages">
+{{range .Hits}}
+  <li class="{{if unread .Flags}}unread{{end}}{{if .Spam}} spam{{end}}">
+    <a href="/m/{{.ID}}">
+      <span class="from">{{if flagged .Flags}}<span class="flag" title="フラグ">★</span>{{end}}{{.From}}</span>
+      <span class="date">{{date .Date}}</span>
+      <span class="subject">{{if .Spam}}<span class="badge">迷惑</span>{{end}}{{if .HasAttach}}<span class="clip" title="添付あり">📎</span>{{end}}{{if .Subject}}{{.Subject}}{{else}}(件名なし){{end}}</span>
+      <span class="preview">{{if $.Query}}<span class="folder">{{.FolderName}}</span> {{end}}{{.Preview}}</span>
+    </a>
+  </li>
+{{end}}
+</ul>
+{{if gt .Pages 1}}
+<nav class="pager">
+  {{if .PrevURL}}<a href="{{.PrevURL}}">← 前へ</a>{{else}}<span></span>{{end}}
+  <span>{{.Page}} / {{.Pages}}</span>
+  {{if .NextURL}}<a href="{{.NextURL}}">次へ →</a>{{else}}<span></span>{{end}}
+</nav>
+{{end}}
+{{end}}

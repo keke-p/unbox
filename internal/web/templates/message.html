@@ -1,0 +1,34 @@
+{{define "content"}}
+<article class="message">
+  <header class="msg-head">
+    <h1>{{.Title}}</h1>
+    <dl>
+      <dt>差出人</dt><dd>{{.View.From}}</dd>
+      {{if .View.To}}<dt>宛先</dt><dd>{{.View.To}}</dd>{{end}}
+      {{if .View.Cc}}<dt>Cc</dt><dd>{{.View.Cc}}</dd>{{end}}
+      {{if .View.ReplyTo}}<dt>返信先</dt><dd>{{.View.ReplyTo}}</dd>{{end}}
+      <dt>日時</dt><dd>{{if .View.Date.IsZero}}{{fulldate .Msg.Date}}{{else}}{{fulldate .View.Date}}{{end}}</dd>
+      <dt>フォルダ</dt><dd>{{.Msg.FolderName}}</dd>
+    </dl>
+    {{if .Msg.Spam}}<p class="warn">迷惑メールと判定されています。リンクや添付ファイルに注意してください。</p>{{end}}
+    <nav class="tabs">
+      {{if .View.HasHTML}}<a href="?view=html"{{if eq .Mode "html"}} class="active"{{end}}>HTML</a>{{end}}
+      <a href="?view=text"{{if eq .Mode "text"}} class="active"{{end}}>テキスト</a>
+      <a href="/m/{{.Msg.ID}}/raw" target="_blank" rel="noopener">ソース</a>
+    </nav>
+  </header>
+  {{if .View.Attachments}}
+  <ul class="attachments">
+    {{range .View.Attachments}}
+    <li><a href="/m/{{$.Msg.ID}}/att/{{.Index}}">{{.Name}}</a> <span class="meta">{{size .Size}}</span></li>
+    {{end}}
+  </ul>
+  {{end}}
+  {{if eq .Mode "html"}}
+    {{if .Blocked}}<p class="notice">外部の画像 {{.Blocked}} 件を表示していません（送信者に閲覧を知らせないため）。</p>{{end}}
+    <iframe class="mail-frame" src="/m/{{.Msg.ID}}/html" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="本文"></iframe>
+  {{else}}
+    <pre class="mail-text">{{.Body}}</pre>
+  {{end}}
+</article>
+{{end}}

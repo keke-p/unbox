@@ -17,6 +17,7 @@ type Term struct {
 type Query struct {
 	Terms         []Term
 	Folders       []string // folder: / in: の指定（どれかに一致）
+	FolderID      int64    // 画面からのフォルダ指定（0 なら指定なし）。指定すると既定の除外は効かない
 	NotFolders    []string
 	After, Before time.Time // after は含む、before は含まない
 	HasAttachment *bool

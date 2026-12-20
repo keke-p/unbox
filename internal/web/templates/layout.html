@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<meta name="theme-color" content="#2f5d8a">
+<title>{{if .Title}}{{.Title}} - {{end}}{{.App}}</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+{{if .CSRF}}
+<header class="top">
+  <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="フォルダ">
+  <label for="nav-toggle" class="nav-button" title="フォルダ">☰</label>
+  <a class="brand" href="/">{{.App}}</a>
+  <form class="search" action="/search" method="get" role="search">
+    <input type="search" name="q" value="{{.Query}}" placeholder="検索（例: 請求書 from:example.com after:2025-01-01）" aria-label="検索">
+  </form>
+  <form class="logout" action="/logout" method="post">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" title="ログアウト">ログアウト</button>
+  </form>
+</header>
+<div class="shell">
+  <nav class="folders">
+    <ul>
+    {{range .Folders}}
+      <li{{if eq .ID $.Current}} class="current"{{end}}><a href="/folder/{{.ID}}"><span class="fname">{{.Name}}</span>{{if .Unread}}<span class="count">{{.Unread}}</span>{{end}}</a></li>
+    {{end}}
+    </ul>
+  </nav>
+  <main>
+  {{template "content" .}}
+  </main>
+</div>
+{{else}}
+<main class="center">
+{{template "content" .}}
+</main>
+{{end}}
+<script src="/static/app.js" defer></script>
+</body>
+</html>

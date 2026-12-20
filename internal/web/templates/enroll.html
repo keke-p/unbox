@@ -1,0 +1,9 @@
+{{define "content"}}
+<section class="card">
+  <h1>パスキーの登録</h1>
+  <p>この端末のパスキーを {{.App}} に登録します。登録用の URL は一度だけ使えます。</p>
+  <button id="enroll" class="primary">パスキーを登録</button>
+  <p id="status" class="status" role="status"></p>
+  <noscript><p class="error">登録には JavaScript が必要です。</p></noscript>
+</section>
+{{end}}

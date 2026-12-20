@@ -8,7 +8,8 @@
 |---|---|---|
 | 0 | 専用の認証情報、mbsync ミラー、IDLE 検知 | 設定例のみ（[deploy/](deploy/)）。VPS での作業と実機検証が必要 |
 | 1 | 索引器・検索 CLI・評価ツール | **実装済み**。合成データで受け入れ基準を満たす。実データでの評価は未実施 |
-| 2〜5 | Web UI、操作、通知 | 未着手 |
+| 2 | 読み取り専用の Web UI、パスキー認証、HTML の安全な表示 | **実装済み**。合成データとヘッドレス Chrome で確認。Traefik 経由の実機確認は未実施 |
+| 3〜5 | 操作・送信、迷惑メール判定、通知 | 未着手 |
 
 ## 使い方
 
@@ -27,6 +28,23 @@ bin/unbox diag -field body 請求書
 ```
 
 設定はすべて環境変数。一覧は [deploy/unbox.env.example](deploy/unbox.env.example)。
+
+### Web UI
+
+```sh
+export UNBOX_BASE_URL=http://localhost:8080 UNBOX_STATE_DB=/data/state/state.db
+bin/unbox serve &
+bin/unbox passkey enroll -name pc     # 登録用の URL（10分・一度だけ）が出る。登録する端末のブラウザで開く
+bin/unbox passkey list
+bin/unbox passkey remove <ID>         # 端末をなくしたとき。そのパスキーのセッションも消える
+bin/unbox logout-all
+```
+
+- ログインはパスキーだけ。スマホ・PC・ハードウェアキーなど、複数登録しておく。
+  全部なくしたら、サーバーで `unbox passkey enroll` を実行し直せば登録できる（Web 側に復旧の入口はない）。
+- 開発時は `http://localhost` で動く（ブラウザは localhost を安全な場所として扱うので、パスキーと Secure Cookie が使える）。
+- 公開は Traefik の背後で行う。例は [deploy/compose.yaml](deploy/compose.yaml)。
+  前段に認証を挟むときは、`/manifest.webmanifest` `/sw.js` `/static/` `/healthz` を除外する。
 
 ### 検索の構文
 
@@ -69,7 +87,7 @@ UNBOX_MAILDIR=/tmp/corpus/mail UNBOX_DB=/tmp/corpus/unbox.db bin/unbox eval /tmp
 ## 構成
 
 ```
-cmd/unbox/            CLI（サブコマンド）
+cmd/unbox/            CLI（サブコマンド）。serve で Web UI
 internal/charset/     文字コードの変換と推定（Shift_JIS は CP932 として扱う）
 internal/mailparse/   ヘッダ・RFC 2047・MIME・HTML→テキスト（壊れたメールでも取れるだけ取る）
 internal/normalize/   正規化（索引と検索で同じものを使う）
@@ -78,10 +96,15 @@ internal/index/       SQLite の索引（同期・検索・クエリ構文）
 internal/eval/        受け入れ基準の評価
 internal/diag/        取りこぼしの診断
 internal/testcorpus/  テスト用の合成メール
+internal/state/       パスキー・セッション（作り直せない状態。バックアップの対象）
+internal/auth/        パスキー（WebAuthn）によるログイン、セッション、CSRF、回数制限
+internal/mailview/    表示用の組み立て、HTML のサニタイズ、外部画像のブロック
+internal/web/         Web UI（サーバー側レンダリング。JS はパスキーの操作だけ）
 deploy/               mbsync / goimapnotify / 環境変数の設定例
 ```
 
-依存は `modernc.org/sqlite`（cgo 不要）、`golang.org/x/text`、`golang.org/x/net/html` のみ。
+直接の依存は `modernc.org/sqlite`（cgo 不要）、`golang.org/x/text`、`golang.org/x/net`、
+`github.com/go-webauthn/webauthn`、`github.com/microcosm-cc/bluemonday`。npm の依存はない。
 
 ## 実装上の判断
 
@@ -99,6 +122,20 @@ SPEC から一歩踏み込んで決めたこと。変えたい場合は相談し
   除外設定・`folder:` はどちらの名前でも書ける。
 - **索引の更新はロックで 1 本ずつにする**（IDLE からの起動と定期実行が重なっても安全）。
 - Date ヘッダが無い・壊れているメールは、Received の日時、それも無ければ Maildir のファイル名の配送時刻を使う。
+
+### Web UI（段階2）
+
+- **HTML メールは sandbox 付きの iframe で、専用の CSP（外部リソースをすべて禁止）の下で表示する。**
+  サニタイズは bluemonday。表示が崩れないよう、`<style>` とインラインのスタイルは残す（外部への読み込みは CSP が止める）。
+- **`cid:` の画像は data: URI にして本文に埋め込む。** sandbox の iframe からのリクエストには SameSite の Cookie が付かず、
+  認証付きの URL から画像を読めないため。その結果、iframe から外へは何も取りに行かない。SVG は埋め込まない。
+- 外部の画像は取り除き、件数だけを表示する。読み込む手段は今は用意していない（自宅の IP を漏らさないため。SPEC 7章）。
+- `Referrer-Policy` は `same-origin`。`no-referrer` だと Chrome がフォームの POST に `Origin: null` を付け、
+  CSRF 対策の Origin 検査と両立しないため。外部のサイトにはリファラーを送らない点は同じ。
+- パスキーの登録用トークンは URL の `#` 以降に置く（サーバーや Traefik のアクセスログに残らない）。
+  アクセスログには検索語（クエリ文字列）を出さない。
+- 添付ファイルは常に `application/octet-stream` のダウンロードとして返す（ブラウザに解釈させない）。
+- iframe の高さは固定（画面の高さに合わせる）。中身のスクリプトを禁じているため、本文の高さに自動で合わせられない。
 
 ## 未決事項
 

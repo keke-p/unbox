@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config はアプリ全体の設定。
@@ -29,6 +30,14 @@ type Config struct {
 
 	Workers      int // 解析の並列数（UNBOX_WORKERS、既定は CPU 数）
 	MaxBodyChars int // 1通あたり索引する本文の最大文字数（UNBOX_MAX_BODY_CHARS）
+
+	// Web UI（段階2）
+	BaseURL    string        // 公開 URL（UNBOX_BASE_URL、例: https://mail.example.net）。パスキーの RP ID になる
+	Listen     string        // 待ち受けるアドレス（UNBOX_LISTEN、既定 :8080）
+	StateDB    string        // 状態 DB（UNBOX_STATE_DB）。パスキー・セッション。バックアップの対象
+	SessionTTL time.Duration // セッションの有効期間（UNBOX_SESSION_TTL、既定 720h）
+	SameSite   string        // セッション Cookie の SameSite（UNBOX_COOKIE_SAMESITE、strict / lax）
+	AppName    string        // 画面とパスキーに出す名前（UNBOX_APP_NAME、既定 Unbox）
 }
 
 // SpamRule はヘッダ名と、値の前方一致（大文字小文字を区別しない）。
@@ -46,6 +55,12 @@ func Load() Config {
 		FoldKana:     boolEnv("UNBOX_FOLD_KANA"),
 		Workers:      intEnv("UNBOX_WORKERS", runtime.NumCPU()),
 		MaxBodyChars: intEnv("UNBOX_MAX_BODY_CHARS", 1<<20),
+		BaseURL:      os.Getenv("UNBOX_BASE_URL"),
+		Listen:       env("UNBOX_LISTEN", ":8080"),
+		StateDB:      env("UNBOX_STATE_DB", "./data/state.db"),
+		SessionTTL:   durEnv("UNBOX_SESSION_TTL", 720*time.Hour),
+		SameSite:     strings.ToLower(env("UNBOX_COOKIE_SAMESITE", "strict")),
+		AppName:      env("UNBOX_APP_NAME", "Unbox"),
 	}
 	c.SearchExclude = list(os.Getenv("UNBOX_SEARCH_EXCLUDE"))
 	spam := os.Getenv("UNBOX_SPAM_HEADERS")
@@ -110,6 +125,15 @@ func intEnv(k string, def int) int {
 	if v := os.Getenv(k); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			return n
+		}
+	}
+	return def
+}
+
+func durEnv(k string, def time.Duration) time.Duration {
+	if v := os.Getenv(k); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
 		}
 	}
 	return def

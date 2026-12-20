@@ -2,6 +2,8 @@ package index
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -169,6 +171,11 @@ func (db *DB) buildSQL(ctx context.Context, q *Query, opt SearchOptions) (string
 		args = append(args, exclude...)
 	}
 
+	if q.FolderID != 0 {
+		where = append(where, "m.folder_id = ?")
+		args = append(args, q.FolderID)
+	}
+
 	if !q.After.IsZero() {
 		where = append(where, "m.date >= ?")
 		args = append(args, q.After.Unix())
@@ -205,7 +212,7 @@ func (db *DB) buildSQL(ctx context.Context, q *Query, opt SearchOptions) (string
 // folderFilter は対象にする・除外するフォルダ ID を返す。include が nil なら全フォルダ。
 func (db *DB) folderFilter(ctx context.Context, q *Query, opt SearchOptions) (include, exclude []any, err error) {
 	excl := q.NotFolders
-	if len(q.Folders) == 0 {
+	if len(q.Folders) == 0 && q.FolderID == 0 {
 		excl = append(append([]string(nil), excl...), opt.DefaultExclude...)
 	}
 	if len(q.Folders) == 0 && len(excl) == 0 {
@@ -304,4 +311,57 @@ func (db *DB) Messages(ctx context.Context, exclude []string) ([]MessageRef, err
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// FolderInfo はフォルダ一覧の1行。
+type FolderInfo struct {
+	ID     int64
+	Path   string
+	Name   string
+	Total  int
+	Unread int
+}
+
+// Folders はフォルダの一覧と件数・未読数を返す。INBOX を先頭にし、残りは表示名の順。
+func (db *DB) Folders(ctx context.Context) ([]FolderInfo, error) {
+	rows, err := db.sql.QueryContext(ctx, `SELECT f.id, f.path, f.name,
+		count(m.id), coalesce(sum(m.id IS NOT NULL AND instr(m.flags, 'S') = 0), 0)
+		FROM folders f LEFT JOIN messages m ON m.folder_id = f.id
+		GROUP BY f.id
+		ORDER BY f.path = 'INBOX' DESC, f.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FolderInfo
+	for rows.Next() {
+		var f FolderInfo
+		if err := rows.Scan(&f.ID, &f.Path, &f.Name, &f.Total, &f.Unread); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// ErrNotFound は指定したメールが索引にないことを示す。
+var ErrNotFound = errors.New("not found")
+
+// Message は ID で1通の情報を返す。
+func (db *DB) Message(ctx context.Context, id int64) (*Hit, error) {
+	var h Hit
+	var date int64
+	err := db.sql.QueryRowContext(ctx, `SELECT m.id, f.path, f.name, m.path, m.uid, m.flags, m.date, m.size, m.message_id,
+		m.subject, m.from_disp, m.from_addr, m.to_disp, m.has_attach, m.spam, m.preview
+		FROM messages m JOIN folders f ON f.id = m.folder_id WHERE m.id = ?`, id).Scan(
+		&h.ID, &h.FolderPath, &h.FolderName, &h.Path, &h.UID, &h.Flags, &date, &h.Size, &h.MessageID,
+		&h.Subject, &h.From, &h.FromAddr, &h.To, &h.HasAttach, &h.Spam, &h.Preview)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	h.Date = time.Unix(date, 0)
+	return &h, nil
 }

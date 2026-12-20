@@ -58,6 +58,14 @@ func main() {
 		err = cmdDiag(ctx, cfg, args)
 	case "stats":
 		err = cmdStats(ctx, cfg)
+	case "serve":
+		err = cmdServe(ctx, cfg)
+	case "passkey":
+		err = cmdPasskey(ctx, cfg, args)
+	case "logout-all":
+		err = cmdLogoutAll(ctx, cfg)
+	case "healthcheck":
+		err = cmdHealthcheck(cfg)
 	case "devcorpus":
 		err = cmdDevCorpus(args)
 	case "help", "-h", "--help":
@@ -91,11 +99,18 @@ commands:
   eval [-limit 1s] FILE.tsv            受け入れ基準を評価する
   diag [-field body] [-expect FILE] TERM   取りこぼしを診断する
   stats                                件数を表示する
+  serve                                Web UI を起動する（UNBOX_BASE_URL が必要）
+  passkey enroll [-name N] [-ttl 10m]  パスキーの登録用 URL（ワンタイム）を発行する
+  passkey list                         登録済みのパスキーを表示する
+  passkey remove ID                    パスキーを削除する（そのパスキーのセッションも消える）
+  logout-all                           すべての端末をログアウトさせる
+  healthcheck                          Web UI の /healthz を確かめる（Docker の HEALTHCHECK 用）
   devcorpus -out DIR [-n N]            テスト用の合成メールと基準値ファイルを作る
 
 environment:
   UNBOX_MAILDIR UNBOX_DB UNBOX_INDEX_EXCLUDE UNBOX_SEARCH_EXCLUDE UNBOX_FOLD_KANA
   UNBOX_SPAM_HEADERS UNBOX_WORKERS UNBOX_MAX_BODY_CHARS
+  UNBOX_BASE_URL UNBOX_LISTEN UNBOX_STATE_DB UNBOX_SESSION_TTL UNBOX_COOKIE_SAMESITE UNBOX_APP_NAME
 `)
 }
 
