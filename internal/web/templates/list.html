@@ -3,7 +3,6 @@
   <h1>{{.Title}}</h1>
   {{if .Hits}}<span class="meta">{{.Total}}件{{if .Query}}（{{ms .Elapsed}}）{{end}}</span>{{end}}
 </div>
-{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 {{if and .Query (not .Hits) (not .Error)}}<p class="empty">見つかりませんでした。</p>{{end}}
 {{if and (not .Query) (not .Hits) (not .Error)}}<p class="empty">メールはありません。</p>{{end}}
 <ul class="messages">

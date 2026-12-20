@@ -2,7 +2,7 @@
 # 要検証：実機（VPS）に対して動かしていない。isync / goimapnotify のバージョンと設定の書式を確かめること。
 # IMAP の認証情報はこのコンテナだけが持つ（Docker secrets の /run/secrets/imap_password）。
 FROM golang:1.27 AS build
-RUN CGO_ENABLED=0 go install gitlab.com/shackra/goimapnotify@latest
+RUN CGO_ENABLED=0 go install gitlab.com/shackra/goimapnotify/cmd/goimapnotify@latest
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

@@ -145,6 +145,12 @@ const htmlMail = "From: news@magazine.example\nSubject: お知らせ\nDate: Tue,
 
 func setup(t *testing.T) *env {
 	t.Helper()
+	e, _ := setupWithServer(t)
+	return e
+}
+
+func setupWithServer(t *testing.T) (*env, *Server) {
+	t.Helper()
 	root := t.TempDir()
 	write := func(folder, name, body string) {
 		for _, s := range []string{"cur", "new", "tmp"} {
@@ -185,7 +191,7 @@ func setup(t *testing.T) *env {
 	for _, hit := range res.Hits {
 		e.ids[hit.Subject] = hit.ID
 	}
-	return e
+	return e, srv
 }
 
 func (e *env) do(method, path string, body []byte, hdr map[string]string) *httptest.ResponseRecorder {

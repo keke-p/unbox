@@ -66,6 +66,10 @@ func main() {
 		err = cmdLogoutAll(ctx, cfg)
 	case "healthcheck":
 		err = cmdHealthcheck(cfg)
+	case "ops":
+		err = cmdOps(ctx, cfg)
+	case "judge":
+		err = cmdJudge(ctx, cfg, args)
 	case "devcorpus":
 		err = cmdDevCorpus(args)
 	case "help", "-h", "--help":
@@ -105,6 +109,8 @@ commands:
   passkey remove ID                    パスキーを削除する（そのパスキーのセッションも消える）
   logout-all                           すべての端末をログアウトさせる
   healthcheck                          Web UI の /healthz を確かめる（Docker の HEALTHCHECK 用）
+  ops                                  操作サービス（IMAP / SMTP）を起動する。Web UI からだけ呼ぶ
+  judge [run|once|report]              迷惑メールの判定（シャドーモード）。report で VPS 側と突き合わせる
   devcorpus -out DIR [-n N]            テスト用の合成メールと基準値ファイルを作る
 
 environment:
@@ -135,7 +141,7 @@ func cmdIndex(ctx context.Context, cfg config.Config, args []string, rebuild boo
 	fs.Parse(args)
 
 	// IDLE 通知と定期実行が重なっても、索引の更新は1本ずつにする
-	unlock, err := lockFile(cfg.DBPath + ".lock")
+	unlock, err := index.Lock(cfg.DBPath)
 	if err != nil {
 		return err
 	}
@@ -369,23 +375,4 @@ func cmdDevCorpus(args []string) error {
 	}
 	fmt.Printf("wrote %d messages to %s\nbaseline: %s\n", *n, *out, tsv)
 	return nil
-}
-
-// lockFile は排他ロックを取る。ほかのプロセスが持っていれば解放を待つ。
-func lockFile(path string) (func(), error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		f.Close()
-		return nil, fmt.Errorf("lock %s: %w", path, err)
-	}
-	return func() {
-		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		f.Close()
-	}, nil
 }

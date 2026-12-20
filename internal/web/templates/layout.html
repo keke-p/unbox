@@ -19,6 +19,7 @@
   <form class="search" action="/search" method="get" role="search">
     <input type="search" name="q" value="{{.Query}}" placeholder="検索（例: 請求書 from:example.com after:2025-01-01）" aria-label="検索">
   </form>
+  {{if .CanOps}}<a class="compose-button" href="/compose">作成</a>{{end}}
   <form class="logout" action="/logout" method="post">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit" title="ログアウト">ログアウト</button>
@@ -33,6 +34,8 @@
     </ul>
   </nav>
   <main>
+  {{if .Notice}}<p class="flash" role="status">{{.Notice}}</p>{{end}}
+  {{if and .Error (not .Compose)}}<p class="error" role="alert">{{.Error}}</p>{{end}}
   {{template "content" .}}
   </main>
 </div>

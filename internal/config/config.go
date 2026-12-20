@@ -38,6 +38,33 @@ type Config struct {
 	SessionTTL time.Duration // セッションの有効期間（UNBOX_SESSION_TTL、既定 720h）
 	SameSite   string        // セッション Cookie の SameSite（UNBOX_COOKIE_SAMESITE、strict / lax）
 	AppName    string        // 画面とパスキーに出す名前（UNBOX_APP_NAME、既定 Unbox）
+
+	// 操作サービス（段階3）。IMAP / SMTP の認証情報はこのプロセスだけが読む
+	OpsListen        string   // 操作サービスの待ち受け（UNBOX_OPS_LISTEN、既定 :8081）。Traefik では公開しない
+	OpsURL           string   // Web UI から見た操作サービスの URL（UNBOX_OPS_URL）。空なら操作のボタンを出さない
+	OpsTokenFile     string   // Web UI と操作サービスの共有トークンのファイル（UNBOX_OPS_TOKEN_FILE）
+	IMAPAddr         string   // UNBOX_IMAP_ADDR（例: vps.example.net:993）
+	IMAPSecurity     string   // UNBOX_IMAP_SECURITY（tls / starttls）
+	IMAPUser         string   // UNBOX_IMAP_USER
+	IMAPPasswordFile string   // UNBOX_IMAP_PASSWORD_FILE（例: /run/secrets/imap_password）
+	SMTPAddr         string   // UNBOX_SMTP_ADDR（例: vps.example.net:465）
+	SMTPSecurity     string   // UNBOX_SMTP_SECURITY（tls / starttls）
+	SMTPUser         string   // UNBOX_SMTP_USER（既定は IMAP と同じ）
+	SMTPPasswordFile string   // UNBOX_SMTP_PASSWORD_FILE（既定は IMAP と同じ）
+	SyncCommand      []string // 操作のあとの同期（UNBOX_SYNC_COMMAND、{folder} はフォルダのパス）。空白で区切る
+	SentFolder       string   // 送信済み（UNBOX_SENT_FOLDER、IMAP 名）
+	TrashFolder      string   // ゴミ箱（UNBOX_TRASH_FOLDER、IMAP 名）
+	SpamFolder       string   // 「迷惑メール」の移動先（UNBOX_SPAM_FOLDER、例: Learning.Spam）
+	HamFolder        string   // 「迷惑メールではない」の移動先（UNBOX_HAM_FOLDER、例: Learning.Clean）
+	Identities       string   // 差出人の一覧（UNBOX_IDENTITIES、"名前 <addr>" をカンマ区切り。先頭が既定）
+	MarkReadOnOpen   bool     // 開いたら既読にする（UNBOX_MARK_READ_ON_OPEN、既定 1）
+
+	// 迷惑メールの判定（段階3はシャドーモード）
+	JudgeDB       string        // 判定の記録（UNBOX_JUDGE_DB）。作り直せないのでバックアップの対象
+	JudgeCommand  []string      // 判定のコマンド（UNBOX_JUDGE_COMMAND、既定 "llmfilter --json"）
+	JudgeFolders  []string      // 判定するフォルダ（UNBOX_JUDGE_FOLDERS、既定 INBOX）
+	JudgeInterval time.Duration // 新着を確かめる間隔（UNBOX_JUDGE_INTERVAL、既定 15s）
+	TrustedHeader string        // 判定しない印のヘッダ（UNBOX_TRUSTED_HEADER、既定 X-Unbox-Trusted）
 }
 
 // SpamRule はヘッダ名と、値の前方一致（大文字小文字を区別しない）。
@@ -61,7 +88,32 @@ func Load() Config {
 		SessionTTL:   durEnv("UNBOX_SESSION_TTL", 720*time.Hour),
 		SameSite:     strings.ToLower(env("UNBOX_COOKIE_SAMESITE", "strict")),
 		AppName:      env("UNBOX_APP_NAME", "Unbox"),
+
+		OpsListen:        env("UNBOX_OPS_LISTEN", ":8081"),
+		OpsURL:           os.Getenv("UNBOX_OPS_URL"),
+		OpsTokenFile:     os.Getenv("UNBOX_OPS_TOKEN_FILE"),
+		IMAPAddr:         os.Getenv("UNBOX_IMAP_ADDR"),
+		IMAPSecurity:     env("UNBOX_IMAP_SECURITY", "tls"),
+		IMAPUser:         os.Getenv("UNBOX_IMAP_USER"),
+		IMAPPasswordFile: os.Getenv("UNBOX_IMAP_PASSWORD_FILE"),
+		SMTPAddr:         os.Getenv("UNBOX_SMTP_ADDR"),
+		SMTPSecurity:     env("UNBOX_SMTP_SECURITY", "tls"),
+		SyncCommand:      strings.Fields(os.Getenv("UNBOX_SYNC_COMMAND")),
+		SentFolder:       os.Getenv("UNBOX_SENT_FOLDER"),
+		TrashFolder:      os.Getenv("UNBOX_TRASH_FOLDER"),
+		SpamFolder:       os.Getenv("UNBOX_SPAM_FOLDER"),
+		HamFolder:        os.Getenv("UNBOX_HAM_FOLDER"),
+		Identities:       os.Getenv("UNBOX_IDENTITIES"),
+		MarkReadOnOpen:   env("UNBOX_MARK_READ_ON_OPEN", "1") != "0",
+
+		JudgeDB:       env("UNBOX_JUDGE_DB", "./data/judge.db"),
+		JudgeCommand:  strings.Fields(env("UNBOX_JUDGE_COMMAND", "llmfilter --json")),
+		JudgeFolders:  list(env("UNBOX_JUDGE_FOLDERS", "INBOX")),
+		JudgeInterval: durEnv("UNBOX_JUDGE_INTERVAL", 15*time.Second),
+		TrustedHeader: env("UNBOX_TRUSTED_HEADER", "X-Unbox-Trusted"),
 	}
+	c.SMTPUser = env("UNBOX_SMTP_USER", c.IMAPUser)
+	c.SMTPPasswordFile = env("UNBOX_SMTP_PASSWORD_FILE", c.IMAPPasswordFile)
 	c.SearchExclude = list(os.Getenv("UNBOX_SEARCH_EXCLUDE"))
 	spam := os.Getenv("UNBOX_SPAM_HEADERS")
 	if spam == "" {
@@ -147,4 +199,16 @@ func list(s string) []string {
 		}
 	}
 	return out
+}
+
+// ReadSecret はシークレットのファイルを読む（前後の空白・改行は除く）。中身はログに出さないこと。
+func ReadSecret(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
 }

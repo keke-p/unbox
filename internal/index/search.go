@@ -28,6 +28,7 @@ type Hit struct {
 	FolderPath string
 	FolderName string
 	Path       string
+	MKey       string // Maildir のキー（判定の記録との照合用。Message のときだけ入る）
 	UID        uint32
 	Flags      string
 	Date       time.Time
@@ -351,10 +352,10 @@ var ErrNotFound = errors.New("not found")
 func (db *DB) Message(ctx context.Context, id int64) (*Hit, error) {
 	var h Hit
 	var date int64
-	err := db.sql.QueryRowContext(ctx, `SELECT m.id, f.path, f.name, m.path, m.uid, m.flags, m.date, m.size, m.message_id,
+	err := db.sql.QueryRowContext(ctx, `SELECT m.id, f.path, f.name, m.path, m.mkey, m.uid, m.flags, m.date, m.size, m.message_id,
 		m.subject, m.from_disp, m.from_addr, m.to_disp, m.has_attach, m.spam, m.preview
 		FROM messages m JOIN folders f ON f.id = m.folder_id WHERE m.id = ?`, id).Scan(
-		&h.ID, &h.FolderPath, &h.FolderName, &h.Path, &h.UID, &h.Flags, &date, &h.Size, &h.MessageID,
+		&h.ID, &h.FolderPath, &h.FolderName, &h.Path, &h.MKey, &h.UID, &h.Flags, &date, &h.Size, &h.MessageID,
 		&h.Subject, &h.From, &h.FromAddr, &h.To, &h.HasAttach, &h.Spam, &h.Preview)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -364,4 +365,62 @@ func (db *DB) Message(ctx context.Context, id int64) (*Hit, error) {
 	}
 	h.Date = time.Unix(date, 0)
 	return &h, nil
+}
+
+// Candidate は迷惑メール判定の候補。
+type Candidate struct {
+	ID         int64
+	FolderPath string
+	MKey       string
+	Path       string
+	MessageID  string
+	Delivered  int64
+}
+
+// DeliveredSince は、patterns に一致するフォルダで、since 以降に取り込んだメールを返す。
+// 取り込んだ時刻は Maildir のファイル名の時刻で、再索引しても変わらない。
+func (db *DB) DeliveredSince(ctx context.Context, patterns []string, since int64) ([]Candidate, error) {
+	folders, err := db.Folders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []any
+	for _, f := range folders {
+		if config.MatchFolder(patterns, f.Path, f.Name) {
+			ids = append(ids, f.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := db.sql.QueryContext(ctx, `SELECT m.id, f.path, m.mkey, m.path, m.message_id, m.delivered
+		FROM messages m JOIN folders f ON f.id = m.folder_id
+		WHERE m.folder_id IN (`+placeholders(len(ids))+`) AND m.delivered >= ? ORDER BY m.delivered`, append(ids, since)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Candidate
+	for rows.Next() {
+		var c Candidate
+		if err := rows.Scan(&c.ID, &c.FolderPath, &c.MKey, &c.Path, &c.MessageID, &c.Delivered); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// FolderByName は IMAP 名・パス・表示名のどれかでフォルダを探す。無ければ空。
+func (db *DB) FolderByName(ctx context.Context, name string) (FolderInfo, bool) {
+	folders, err := db.Folders(ctx)
+	if err != nil {
+		return FolderInfo{}, false
+	}
+	for _, f := range folders {
+		if config.MatchFolder([]string{name}, f.Path, f.Name) {
+			return f, true
+		}
+	}
+	return FolderInfo{}, false
 }

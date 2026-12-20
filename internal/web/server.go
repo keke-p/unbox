@@ -14,6 +14,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"os"
 	"path"
@@ -24,8 +25,10 @@ import (
 
 	"unbox/internal/auth"
 	"unbox/internal/index"
+	"unbox/internal/judge"
 	"unbox/internal/maildir"
 	"unbox/internal/mailview"
+	"unbox/internal/ops"
 )
 
 //go:embed templates/*.html
@@ -43,6 +46,13 @@ type Server struct {
 	MailDir       string
 	SearchExclude []string
 	AppName       string
+
+	// 段階3：操作と送信（nil なら操作のボタンを出さない）
+	Ops            *ops.Client
+	Identities     []*mail.Address // 差出人の候補（先頭が既定）
+	TrashFolder    string          // ゴミ箱（IMAP 名）。この中での削除は完全に消す
+	MarkReadOnOpen bool
+	Judge          *judge.Store // 迷惑メール判定の記録（nil なら表示しない）
 
 	pages map[string]*template.Template
 }
@@ -73,6 +83,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	authed.HandleFunc("GET /m/{id}/html", s.messageHTML)
 	authed.HandleFunc("GET /m/{id}/att/{n}", s.attachment)
 	authed.HandleFunc("GET /m/{id}/raw", s.raw)
+	authed.HandleFunc("POST /m/{id}/do", s.action)
+	authed.HandleFunc("GET /compose", s.composePage)
+	authed.HandleFunc("POST /send", s.send)
 	mux.Handle("/", s.Auth.Require(authed))
 
 	return securityHeaders(accessLog(mux)), nil
@@ -172,7 +185,9 @@ type pageData struct {
 	Current int64
 	Query   string
 	Error   string
+	Notice  string
 	Next    string
+	CanOps  bool
 
 	// 一覧
 	Hits    []index.Hit
@@ -189,6 +204,11 @@ type pageData struct {
 	Mode    string // html / text
 	Blocked int
 	Body    template.HTML
+	InTrash bool
+	Verdict *judge.Verdict
+
+	// 作成
+	Compose *composeForm
 }
 
 func (s *Server) base(r *http.Request, title string) (*pageData, error) {
@@ -196,7 +216,8 @@ func (s *Server) base(r *http.Request, title string) (*pageData, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &pageData{App: s.AppName, Title: title, CSRF: auth.CSRFToken(r.Context()), Folders: folders}, nil
+	return &pageData{App: s.AppName, Title: title, CSRF: auth.CSRFToken(r.Context()), Folders: folders,
+		CanOps: s.Ops != nil, Notice: noticeText(r.URL.Query().Get("notice")), Error: errorText(r.URL.Query().Get("err"))}, nil
 }
 
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
@@ -218,7 +239,11 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "list", d)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/folder/%d", folders[0].ID), http.StatusSeeOther)
+	target := fmt.Sprintf("/folder/%d", folders[0].ID)
+	if n := r.URL.Query().Get("notice"); n != "" {
+		target += "?notice=" + url.QueryEscape(n)
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 func pageParam(r *http.Request) int {
@@ -376,6 +401,23 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		_, d.Blocked = v.SafeHTML()
 	} else {
 		d.Body = linkify(v.Text)
+	}
+	d.InTrash = s.isTrash(h.FolderPath, h.FolderName)
+	if s.Judge != nil && h.MKey != "" {
+		if vd, err := s.Judge.Get(r.Context(), h.MKey); err == nil {
+			d.Verdict = vd
+		}
+	}
+	if s.Ops != nil && s.MarkReadOnOpen && !strings.ContainsRune(h.Flags, 'S') {
+		// 開いたら既読にする。表示は待たせない。
+		ref := refOf(h)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := s.Ops.Flags(ctx, ref, []string{"seen"}, nil); err != nil {
+				log.Printf("mark read: %v", err)
+			}
+		}()
 	}
 	s.render(w, "message", d)
 }

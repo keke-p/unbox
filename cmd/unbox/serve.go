@@ -9,11 +9,14 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"unbox/internal/auth"
 	"unbox/internal/config"
+	"unbox/internal/judge"
+	"unbox/internal/ops"
 	"unbox/internal/state"
 	"unbox/internal/web"
 )
@@ -43,7 +46,26 @@ func cmdServe(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	srv := &web.Server{Index: db, Auth: a, MailDir: cfg.MailDir, SearchExclude: cfg.SearchExclude, AppName: cfg.AppName}
+	srv := &web.Server{Index: db, Auth: a, MailDir: cfg.MailDir, SearchExclude: cfg.SearchExclude, AppName: cfg.AppName,
+		TrashFolder: cfg.TrashFolder, MarkReadOnOpen: cfg.MarkReadOnOpen}
+	if cfg.OpsURL != "" {
+		token, err := config.ReadSecret(cfg.OpsTokenFile)
+		if err != nil {
+			return fmt.Errorf("UNBOX_OPS_TOKEN_FILE: %w", err)
+		}
+		srv.Ops = ops.NewClient(cfg.OpsURL, token)
+		if srv.Identities, err = parseIdentities(cfg.Identities); err != nil {
+			return err
+		}
+	}
+	if _, err := os.Stat(cfg.JudgeDB); err == nil {
+		js, err := judge.OpenStore(cfg.JudgeDB)
+		if err != nil {
+			return err
+		}
+		defer js.Close()
+		srv.Judge = js
+	}
 	h, err := srv.Handler()
 	if err != nil {
 		return err

@@ -10,11 +10,16 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    environment:
+      UNBOX_OPS_URL: http://ops:8081
+      UNBOX_OPS_TOKEN_FILE: /run/secrets/ops_token
+    secrets: [ops_token]        # 操作サービスを呼ぶためのトークン。IMAP / SMTP の認証情報は持たない
     volumes:
       - mail:/data/mail:ro      # Web UI はメールを書き換えない
       - index:/data/index       # SQLite の WAL のため書き込みも必要（内容は変えない）
       - state:/data/state       # パスキー・セッション（バックアップの対象）
-    networks: [traefik]
+      - judge:/data/judge       # 判定の記録を表示する
+    networks: [traefik, internal]
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik
@@ -24,6 +29,47 @@ services:
       - traefik.http.services.unbox.loadbalancer.server.port=8080
       # 前段の認証（未決）を挟む場合。/manifest.webmanifest /sw.js /static/ /healthz は除外すること（SPEC 7章）
       # - traefik.http.routers.unbox.middlewares=forward-auth@file
+
+  # 操作サービス（段階3）：フラグ・移動・削除・送信。IMAP / SMTP の認証情報を持つ。
+  # Traefik には出さず、内部ネットワークで Web UI からだけ呼ばれる。
+  ops:
+    build:
+      context: .
+      dockerfile: deploy/sync/Dockerfile
+    entrypoint: ["/usr/bin/tini", "--", "/usr/local/bin/unbox"]
+    command: ["ops"]
+    env_file: unbox.env
+    environment:
+      UNBOX_OPS_TOKEN_FILE: /run/secrets/ops_token
+      UNBOX_IMAP_PASSWORD_FILE: /run/secrets/imap_password
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets: [imap_password, ops_token]
+    volumes:
+      - mail:/data/mail
+      - index:/data/index
+      - ./config:/config:ro
+    networks: [internal, default]
+
+  # 迷惑メールの判定（段階3はシャドーモード）。LLM の API キーだけを持つ。
+  judge:
+    build:
+      context: .
+      dockerfile: deploy/judge/Dockerfile
+    env_file: unbox.env
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets: [llmfilter_key]
+    volumes:
+      - mail:/data/mail:ro
+      - index:/data/index
+      - judge:/data/judge       # 判定の記録（バックアップの対象）
+      - ./llmfilter/llmfilter:/opt/llmfilter/llmfilter:ro
+      - ./llmfilter/conf:/config/llmfilter:ro
+    networks: [default]
 
   # 同期（段階0。要検証）。IMAP の認証情報はここだけに渡す。
   sync:
@@ -44,11 +90,18 @@ volumes:
   mail:
   index:
   state:
+  judge:
 
 secrets:
   imap_password:
     file: ./secrets/imap_password
+  ops_token:                    # 32文字以上の乱数（例: openssl rand -hex 32）
+    file: ./secrets/ops_token
+  llmfilter_key:
+    file: ./secrets/llmfilter_key
 
 networks:
   traefik:
     external: true
+  internal:
+    internal: true              # Web UI と操作サービスの間だけ。外には出ない

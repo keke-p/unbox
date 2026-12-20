@@ -6,3 +6,6 @@
 *.lock
 .env
 unbox.env
+/secrets/
+/config/
+/llmfilter/

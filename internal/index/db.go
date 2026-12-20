@@ -18,7 +18,7 @@ import (
 )
 
 // schemaVersion はテーブル定義を変えたら上げる。不一致なら再索引を求める。
-const schemaVersion = "2"
+const schemaVersion = "3"
 
 const schema = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS messages (
 	spam_info   TEXT NOT NULL DEFAULT '',
 	preview     TEXT NOT NULL DEFAULT '',
 	indexed_at  INTEGER NOT NULL,
+	delivered   INTEGER NOT NULL DEFAULT 0, -- Maildir のファイル名の時刻（取り込んだ時刻。再索引しても変わらない）
 	UNIQUE (folder_id, mkey)
 );
 CREATE INDEX IF NOT EXISTS messages_date ON messages(date DESC);

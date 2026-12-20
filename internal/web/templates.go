@@ -20,11 +20,12 @@ var funcs = template.FuncMap{
 	"flagged":  func(flags string) bool { return strings.ContainsRune(flags, 'F') },
 	"add":      func(a, b int) int { return a + b },
 	"ms":       func(d time.Duration) string { return fmt.Sprintf("%.0fms", float64(d.Microseconds())/1000) },
+	"deref":    func(p *float64) float64 { return *p },
 }
 
 func (s *Server) loadTemplates() error {
 	s.pages = map[string]*template.Template{}
-	for _, name := range []string{"login", "enroll", "list", "message"} {
+	for _, name := range []string{"login", "enroll", "list", "message", "compose"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return fmt.Errorf("template %s: %w", name, err)

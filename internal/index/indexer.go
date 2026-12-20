@@ -439,8 +439,8 @@ func (w *batchWriter) begin(ctx context.Context) error {
 	}
 	insM, err := tx.PrepareContext(ctx, `INSERT INTO messages
 		(folder_id, mkey, path, uid, flags, date, size, message_id, in_reply_to, refs,
-		 subject, from_disp, from_addr, to_disp, cc_disp, has_attach, spam, spam_info, preview, indexed_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		 subject, from_disp, from_addr, to_disp, cc_disp, has_attach, spam, spam_info, preview, indexed_at, delivered)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(folder_id, mkey) DO UPDATE SET path = excluded.path, flags = excluded.flags
 		RETURNING id`)
 	if err != nil {
@@ -469,7 +469,8 @@ func (w *batchWriter) add(ctx context.Context, fid int64, e maildir.Entry, d *do
 	}
 	var id int64
 	err := w.insM.QueryRowContext(ctx, fid, e.Key, e.Rel, e.UID, e.Flags, d.date, d.size, d.messageID, d.inReplyTo, d.refs,
-		d.subject, d.fromDisp, d.fromAddr, d.toDisp, d.ccDisp, d.hasAttach, d.spam, d.spamInfo, d.preview, time.Now().Unix()).Scan(&id)
+		d.subject, d.fromDisp, d.fromAddr, d.toDisp, d.ccDisp, d.hasAttach, d.spam, d.spamInfo, d.preview, time.Now().Unix(),
+		deliveryTime(e.Key)).Scan(&id)
 	if err != nil {
 		return 0, err
 	}

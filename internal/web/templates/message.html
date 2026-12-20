@@ -11,6 +11,26 @@
       <dt>フォルダ</dt><dd>{{.Msg.FolderName}}</dd>
     </dl>
     {{if .Msg.Spam}}<p class="warn">迷惑メールと判定されています。リンクや添付ファイルに注意してください。</p>{{end}}
+    {{with .Verdict}}<p class="verdict">判定（シャドー）：{{if .Probability}}{{printf "%.2f" (deref .Probability)}}{{else}}{{.Status}}{{end}}{{if .VPSProbability}} / VPS {{printf "%.2f" (deref .VPSProbability)}}{{end}}{{if .Reason}} — {{.Reason}}{{end}}{{if .Error}} — {{.Error}}{{end}}</p>{{end}}
+    {{if .CanOps}}
+    <form class="actions" action="/m/{{.Msg.ID}}/do" method="post">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <a class="btn" href="/compose?reply={{.Msg.ID}}">返信</a>
+      <a class="btn" href="/compose?reply={{.Msg.ID}}&amp;all=1">全員に返信</a>
+      <a class="btn" href="/compose?forward={{.Msg.ID}}">転送</a>
+      {{if unread .Msg.Flags}}<button name="action" value="read">既読にする</button>{{else}}<button name="action" value="unread">未読にする</button>{{end}}
+      {{if flagged .Msg.Flags}}<button name="action" value="unflag">★ を外す</button>{{else}}<button name="action" value="flag">★ を付ける</button>{{end}}
+      <button name="action" value="delete" class="danger">{{if .InTrash}}完全に削除{{else}}削除{{end}}</button>
+      <button name="action" value="spam">迷惑メール</button>
+      <button name="action" value="ham">迷惑メールではない</button>
+      <span class="move">
+        <select name="to" aria-label="移動先">
+          {{range .Folders}}{{if ne .Path $.Msg.FolderPath}}<option value="{{.Path}}">{{.Name}}</option>{{end}}{{end}}
+        </select>
+        <button name="action" value="move">移動</button>
+      </span>
+    </form>
+    {{end}}
     <nav class="tabs">
       {{if .View.HasHTML}}<a href="?view=html"{{if eq .Mode "html"}} class="active"{{end}}>HTML</a>{{end}}
       <a href="?view=text"{{if eq .Mode "text"}} class="active"{{end}}>テキスト</a>

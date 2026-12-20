@@ -1,0 +1,30 @@
+{{define "content"}}
+{{with .Compose}}
+<form class="compose" action="/send" method="post" enctype="multipart/form-data">
+  <h1>{{$.Title}}</h1>
+  {{if $.Error}}<p class="error" role="alert">{{$.Error}}</p>{{end}}
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="mode" value="{{.Mode}}">
+  {{if .ReplyID}}<input type="hidden" name="reply_id" value="{{.ReplyID}}">{{end}}
+  {{if .ForwardID}}<input type="hidden" name="forward_id" value="{{.ForwardID}}">{{end}}
+  <label>差出人
+    <select name="from">
+      {{$sel := .FromIndex}}{{range $i, $id := .Identities}}<option value="{{$i}}"{{if eq $i $sel}} selected{{end}}>{{$id}}</option>{{end}}
+    </select>
+  </label>
+  <label>宛先 <input type="text" name="to" value="{{.To}}" autocomplete="off" placeholder="名前 <address@example.com>, …"></label>
+  <label>Cc <input type="text" name="cc" value="{{.Cc}}" autocomplete="off"></label>
+  <label>Bcc <input type="text" name="bcc" value="{{.Bcc}}" autocomplete="off"></label>
+  <label>件名 <input type="text" name="subject" value="{{.Subject}}"></label>
+  <textarea name="body" rows="18" aria-label="本文">{{.Body}}</textarea>
+  {{if .FwdAtts}}
+  <fieldset class="fwd-atts"><legend>元のメールの添付ファイル</legend>
+    {{range .FwdAtts}}<label class="inline"><input type="checkbox" name="fwd_att" value="{{.Index}}" checked> {{.Name}} <span class="meta">{{size .Size}}</span></label>{{end}}
+  </fieldset>
+  {{end}}
+  <label>添付ファイル <input type="file" name="files" multiple></label>
+  <p class="meta">添付ファイルの合計は 25 MB まで。送信に失敗したときは、添付ファイルを選び直してください。</p>
+  <div class="compose-actions"><button type="submit" class="primary">送信</button></div>
+</form>
+{{end}}
+{{end}}

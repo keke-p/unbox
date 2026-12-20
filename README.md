@@ -9,7 +9,8 @@
 | 0 | 専用の認証情報、mbsync ミラー、IDLE 検知 | 設定例のみ（[deploy/](deploy/)）。VPS での作業と実機検証が必要 |
 | 1 | 索引器・検索 CLI・評価ツール | **実装済み**。合成データで受け入れ基準を満たす。実データでの評価は未実施 |
 | 2 | 読み取り専用の Web UI、パスキー認証、HTML の安全な表示 | **実装済み**。合成データとヘッドレス Chrome で確認。Traefik 経由の実機確認は未実施 |
-| 3〜5 | 操作・送信、迷惑メール判定、通知 | 未着手 |
+| 3 | 操作（既読・フラグ・移動・削除・迷惑メール判定）、作成・送信、判定のシャドーモード | **実装済み**。インメモリの IMAP / SMTP で確認。VPS に対しては未確認 |
+| 4〜5 | 通知、Roundcube の停止 | 未着手 |
 
 ## 使い方
 
@@ -45,6 +46,30 @@ bin/unbox logout-all
 - 開発時は `http://localhost` で動く（ブラウザは localhost を安全な場所として扱うので、パスキーと Secure Cookie が使える）。
 - 公開は Traefik の背後で行う。例は [deploy/compose.yaml](deploy/compose.yaml)。
   前段に認証を挟むときは、`/manifest.webmanifest` `/sw.js` `/static/` `/healthz` を除外する。
+
+### 操作と送信（段階3）
+
+```sh
+openssl rand -hex 32 > secrets/ops_token          # Web UI と操作サービスの共有トークン
+bin/unbox ops                                     # 操作サービス（IMAP / SMTP の認証情報はここだけが読む）
+UNBOX_OPS_URL=http://ops:8081 bin/unbox serve     # Web UI に操作のボタンと「作成」が出る
+```
+
+- 既読・未読、フラグ、移動、削除、迷惑メール / 迷惑メールではない、返信・全員に返信・転送・新規作成。開いたメールは既読になる。
+- 削除はゴミ箱（`UNBOX_TRASH_FOLDER`）への移動。ゴミ箱の中で削除すると完全に消す。
+- 「迷惑メール」は `Learning.Spam`、「迷惑メールではない」は `Learning.Clean` へ移す（既存の cron が学習する）。
+- 送信は SMTP submission で行い、送信済み（`UNBOX_SENT_FOLDER`）に保存し、返信元に返信済みの印を付ける。
+
+### 迷惑メールの判定（シャドーモード）
+
+```sh
+bin/unbox judge run       # INBOX の新着を llmfilter --json で判定して記録する（メールは動かさない）
+bin/unbox judge report    # VPS 側の結果（X-Spam-Probability）と振り分け先を突き合わせる
+```
+
+- 判定を始めた時刻より前に取り込んだメールは判定しない（初回の同期分で API を大量に呼ばない）。
+- `X-Unbox-Trusted` が付いたメール（procmail が許可した差出人）は判定しない。
+- 判定の記録（`UNBOX_JUDGE_DB`）は作り直せないので、バックアップの対象にする。
 
 ### 検索の構文
 
@@ -100,11 +125,15 @@ internal/state/       パスキー・セッション（作り直せない状態�
 internal/auth/        パスキー（WebAuthn）によるログイン、セッション、CSRF、回数制限
 internal/mailview/    表示用の組み立て、HTML のサニタイズ、外部画像のブロック
 internal/web/         Web UI（サーバー側レンダリング。JS はパスキーの操作だけ）
+internal/ops/         操作サービス（IMAP / SMTP、操作のあとの同期、HTTP API とクライアント）
+internal/compose/     送信するメールの組み立て（返信・全員に返信・転送）
+internal/judge/       迷惑メールの判定（llmfilter を呼ぶ）と、VPS 側との突き合わせ
 deploy/               mbsync / goimapnotify / 環境変数の設定例
 ```
 
 直接の依存は `modernc.org/sqlite`（cgo 不要）、`golang.org/x/text`、`golang.org/x/net`、
-`github.com/go-webauthn/webauthn`、`github.com/microcosm-cc/bluemonday`。npm の依存はない。
+`github.com/go-webauthn/webauthn`、`github.com/microcosm-cc/bluemonday`、
+`github.com/emersion/go-imap/v2`、`github.com/emersion/go-smtp`。npm の依存はない。
 
 ## 実装上の判断
 
@@ -136,6 +165,21 @@ SPEC から一歩踏み込んで決めたこと。変えたい場合は相談し
   アクセスログには検索語（クエリ文字列）を出さない。
 - 添付ファイルは常に `application/octet-stream` のダウンロードとして返す（ブラウザに解釈させない）。
 - iframe の高さは固定（画面の高さに合わせる）。中身のスクリプトを禁じているため、本文の高さに自動で合わせられない。
+
+### 操作と送信（段階3）
+
+- **プロセスを3つに分ける。** Web UI（認証情報なし）、操作サービス（IMAP / SMTP の認証情報）、判定（LLM の API キー）。
+  Web UI と操作サービスの間は内部ネットワークだけで、32文字以上の共有トークンで認証する。
+- **IMAP で操作する前に、UID と Message-ID が一致するかを確かめる。** 一致しなければ Message-ID だけで探し直し、
+  1通に定まらなければ何もしない。UIDVALIDITY が変わったときなどに、別のメールを消す事故を防ぐため。
+- **操作のあとは、そのフォルダだけを同期（`UNBOX_SYNC_COMMAND`）して索引する。** 同じフォルダへの依頼が重なったら1回にまとめる。
+  移動・削除は同期が終わるまで待ってから画面を戻す。既読・フラグは待たない（開くたびに待たされないように）。
+- **メールの組み立ては Web UI で行う。** 操作サービスには、封筒の宛先と組み立て済みのバイト列だけを渡す。
+  操作サービスは、差出人が `UNBOX_IDENTITIES` に含まれることと、宛先の形を確かめてから送る。
+  本文は UTF-8（quoted-printable）。Bcc は封筒の宛先にだけ入れ、ヘッダには書かない。ヘッダに入る入力の改行は取り除く。
+- **画面に出すエラーは、決まった文言だけにする。** URL にはエラーのコードだけを載せる（任意の文章を差し込んだリンクを作られないように）。詳細はログに出す。
+- **判定の対象は、Maildir のファイル名の時刻で選ぶ。** 索引に入れた時刻だと、再索引のたびに全メールが新着に見え、API を大量に呼んでしまうため。
+- **llmfilter の終了コード 1 は「迷惑メールではない」であって、エラーではない。** API の失敗（`"error": true`）は「未判定」として記録し、3回まで再試行する。
 
 ## 未決事項
 
