@@ -53,6 +53,9 @@ postconf -M | grep -E '^(submission|smtps)'
 - `smtps`（465）があれば `UNBOX_SMTP_ADDR=mail.example.net:465`、`UNBOX_SMTP_SECURITY=tls`。
 - `submission`（587）だけなら `:587` と `starttls`。
 
+> vps の結果（2026-12-20）：`submission` だけ。設定例は `:587`・`starttls` にしてある。
+> 1-2 で 465 の証明書が取れない（`Could not find certificate`）のはこのため。
+
 Postfix の SMTP AUTH は Dovecot の認証を使っている（`smtpd_sasl_type = dovecot`）ので、2章で作る専用のパスワードは送信にも使え、IP の制限も同じようにかかる。
 
 ### 1-4.【VPS】同時接続の上限
@@ -63,6 +66,7 @@ doveconf -n | grep -i userip
 
 既定は 10（同じユーザー・同じ IP）。Unbox が使うのは、IDLE の常時接続 1本と、同期・操作のときに一時的に 1〜2本。
 自宅から Roundcube や K-9 も同じ IP で使っているなら、その分も足して上限に収まるか確かめる。
+何も表示されなければ既定のまま（10本）。
 
 ### 1-5.【自宅】外向きの IP
 
@@ -71,6 +75,18 @@ curl -s https://ifconfig.me; echo
 ```
 
 自宅のコンテナから出ていくときの IP。2章の `allow_nets` にはこの値を入れる（固定IPと一致することを確かめる）。
+コンテナの中から確かめるなら `docker run --rm curlimages/curl -s https://ifconfig.me`。
+
+### 1-6. フォルダの構成で気をつけること
+
+`INBOX.Sent` のように INBOX の下にあるフォルダは、ミラーでは `INBOX/Sent`（`/data/mail/INBOX/Sent/`）になる。
+フォルダ1つの同期は `vps:INBOX/Sent`。
+
+> 確認済み（Dovecot 2.4.5・isync 1.5.1）：`INBOX.Sent`・`INBOX.Draft`・`INBOX.PreSent`・日本語名のフォルダを同期し、
+> 索引でもそれぞれ別のフォルダとして見えた。
+
+送信済み・ゴミ箱に当たるフォルダが複数ある（`Sent`・`INBOX.Sent`・`送信済み`・`Sent Messages`、`Trash`・`ゴミ箱`）。
+Unbox が使うものを `UNBOX_SENT_FOLDER`・`UNBOX_TRASH_FOLDER`（IMAP の名前）で決める（4-1）。
 
 ---
 
@@ -87,25 +103,35 @@ Dovecot は passdb を上から順に試し、失敗したら次に進む（`res
 ```sh
 umask 077
 openssl rand -base64 33 | tr -d '/+=' > ~/unbox-imap-password   # 自宅の secrets/imap_password に写す（4-1）
-sudo doveadm pw -s SHA512-CRYPT -p "$(cat ~/unbox-imap-password)"
+wc -c ~/unbox-imap-password    # 45 前後なら良い。中身は画面に出さない
 ```
 
-最後のコマンドの出力（`{SHA512-CRYPT}$6$...`）を次で使う。パスワードはシェルの履歴に残らないようにファイルから読む。
+パスワードはシェルの履歴や画面に残らないよう、いつもファイルから読む。
 
 ### 2-2. passwd-file を作る
 
+エディタで貼り付けると、文字が欠けたり余計な文字が入ったりしやすい。コマンドで1行を組み立てて書く。
+`203.0.113.10` は 1-5 で確かめた自宅の固定IPに置き換える。
+
 ```sh
 sudo install -m 640 -o root -g dovecot /dev/null /etc/dovecot/unbox.passwd
-sudo editor /etc/dovecot/unbox.passwd
+h=$(sudo doveadm pw -s SHA512-CRYPT -p "$(cat ~/unbox-imap-password)")
+printf 'alice:%s::::::allow_nets=%s/32\n' "$h" 203.0.113.10 | sudo tee /etc/dovecot/unbox.passwd >/dev/null
+unset h
 ```
 
-中身（1行。`203.0.113.10` は 1-5 で確かめた自宅の固定IPに置き換える）：
+できあがる行の形（ハッシュのあとにコロンが6つ。間の5つ（uid・gid・gecos・home・shell）は空で、8つめが追加フィールド）：
 
 ```
 alice:{SHA512-CRYPT}$6$....::::::allow_nets=203.0.113.10/32
 ```
 
-コロンの数に注意（パスワードのあとに空のフィールドが6つ、8つめが追加フィールド）。
+確かめる：
+
+```sh
+sudo awk -F: '{print NF": "$1" / "$NF}' /etc/dovecot/unbox.passwd   # → 8: alice / allow_nets=203.0.113.10/32
+sudo doveadm pw -t "$(sudo cut -d: -f2 /etc/dovecot/unbox.passwd)" -p "$(cat ~/unbox-imap-password)"   # → (verified)
+```
 
 ### 2-3. passdb を足す
 
@@ -182,13 +208,16 @@ cp deploy/goimapnotify.yaml.example config/goimapnotify.yaml
 秘密値（コンテナは UID 65532 で動くので、その UID だけが読めるようにする）：
 
 ```sh
-(umask 077; editor secrets/imap_password)                                        # 2-1 のパスワード
+(umask 077; ssh vps cat unbox-imap-password > secrets/imap_password)            # 2-1 のパスワード（貼り付けずに直接写す）
+wc -c secrets/imap_password                                                       # VPS の wc -c と同じ数になること
 openssl rand -hex 32 > secrets/ops_token                                         # Web UI と操作サービスの共有トークン
 touch secrets/ntfy_token secrets/llmfilter_key                                    # 段階3・4で埋める。今は空でよい
 sudo chown 65532:65532 secrets/* config/*
 sudo chmod 400 secrets/* && sudo chmod 444 config/*
 # secrets/ はディレクトリごと 700 のままでよい（ファイル単位でコンテナに渡すため）。config/ はディレクトリごと渡すので 755
 ```
+
+写したら、VPS 側のファイルは消してよい（`shred -u ~/unbox-imap-password`）。なくしたら 2-1・2-2 で作り直す。
 
 `unbox.env` で最低限決める値：
 
