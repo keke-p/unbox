@@ -20,7 +20,8 @@ SubFolders Verbatim
 Channel vps
 Far :vps-remote:
 Near :local:
-Patterns * !Junk
+# Junk も同期する（誤判定の確認のため。SPEC 2章）。初回は件数が多いので夜間に流す
+Patterns *
 Create Near
 # 削除の扱いは未決（SPEC 13章 3）。VPS で消したらローカルも消すなら Expunge Near。
 Expunge Near

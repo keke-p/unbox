@@ -13,6 +13,3 @@ configurations:
       - mailbox: INBOX
         onNewMail: "mbsync vps:INBOX && unbox index -q -folder INBOX"
         onNewMailPost: SKIP
-      - mailbox: Importants
-        onNewMail: "mbsync vps:Importants && unbox index -q -folder Importants"
-        onNewMailPost: SKIP

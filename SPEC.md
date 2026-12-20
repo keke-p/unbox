@@ -36,20 +36,43 @@ Dovecot 2.4.2 の fts-flatcurve（Xapian）を部分一致あり・NFKC正規化
 - 格安VPS：1CPU / 1GB RAM（swap 2.8GB）/ SSD 100GB
 - Ubuntu 26.04 LTS、Dovecot 2.4.2（Maildir: `~/Maildir`、Maildir++形式）
 - 配送は **procmail が Maildir に直接書き込む**（Dovecot LDA/LMTP 経由ではない）
-- 迷惑メール判定：SpamAssassin → 自作の LLM フィルタ（llmfilter）
-- 学習用フォルダ：`Learning.Spam` / `Learning.Clean`（運用の詳細は要確認）
+- 迷惑メール判定（2026-12時点）：
+  - **Postfix の milter**：受信時（`smtpd_milters`、ローカルからの送信も `non_smtpd_milters` で同じ）に OpenDKIM → OpenDMARC → SpamAssassin（spamass-milter）の順で通す。
+    - OpenDMARC が `Authentication-Results`（authserv-id は `vps.example.net`）を、SpamAssassin が `X-Spam-Status` を付ける。
+  - **llmfilter**（自作、Python、`/usr/local/bin/llmfilter`）：procmail の最初の規則で**全メール**に対して実行する。
+    - 前処理でシグナル（認証結果、SpamAssassin のテスト名、ブランドの詐称、リンクの最終遷移先、難読化、送信インフラの特徴など）を抽出する。
+    - 決定的な規則で確定できないものだけ、外部の LLM API（LiteLLM 経由の OpenAI 互換 API）で判定する。
+    - 付けるヘッダ：`X-Spam-Flag`（確率 0.8 以上で Yes。SpamAssassin の同名ヘッダを上書きする）、`X-Spam-Probability`、`X-Spam-Reason`。
+    - 設定は `~/.llmfilter/`（allowlist、denylist、brands.json、rules.txt）。
+  - **bsfilter**：判定には使っていない。llmfilter で置き換える前の判定器で、いつでも戻せるよう学習だけ続けている。
+- 振り分け（`~/.procmailrc`、上から順に最初に当たった規則で配送）：
+  1. llmfilter でヘッダを付ける
+  2. ML（List-Id など）→ `ML`
+  3. 許可した差出人 → INBOX
+  4. メールマガジンの差出人 → `Magazine`
+  5. DMARC pass かつ許可ドメイン（`Authentication-Results` の header.from）→ INBOX
+  6. DKIM 署名がない → 件名の先頭に `[NODKIM]` を付ける（配送はせず、次の規則へ）
+  7. その他の ML・メールマガジンの規則 → `ML` / `Magazine` / `Magazine.Sexy`
+  8. `X-Spam-Status: Yes`（SpamAssassin）→ `Junk`
+  9. `X-Spam-Probability` が 0.6 以上（llmfilter）→ `Learning.Spam`（翌日の cron で SpamAssassin と bsfilter が学習し、`Junk` へ移る）
+  10. `X-Spam-Probability` が 0.5 台 → `Junk-prob`
+  11. 残り → INBOX
+  - 2〜5 と 7 の規則で配送されたメールは、迷惑メールの振り分け（8〜10）を受けない。
+- 学習：cron（毎日 0:05）の `~/bin/bsfilter-learn` が、`Learning.Spam/cur` のメールを bsfilter と sa-learn で迷惑メールとして学習して `Junk/cur` へ、`Learning.Clean/cur` のメールを正常として学習して INBOX の `cur` へ、それぞれ `mv` で移す。
+- **今後は llmfilter を Unbox 側に移し、迷惑メールの振り分けも Unbox が行う**（第14章）。VPS 側には SpamAssassin と、フォルダへの振り分け（上の 2〜8）を残す。
 - **役割：メールの正本の保管、IMAP での配信、SMTP submission での送信のみ。** 重い処理は置かない。
 
 ### 主なメールボックス（2026-12時点のメール数）
 | フォルダ | 件数 | 扱い（案） |
 |---|---|---|
-| INBOX | 39903 | IDLE即時同期・索引・通知 |
-| Importants | 220 | IDLE即時同期・索引・通知 |
+| INBOX | 39903 | IDLE即時同期・索引・判定・通知 |
+| Importants | 220 | 定期同期・索引・通知なし（重要と考えたメールを手で移すフォルダ。新着は来ない） |
 | ML | 12743 | 定期同期・索引・通知なし |
 | Magazine | 28383 | 定期同期・索引・通知なし |
 | Magazine.Sexy | 938 | 定期同期・索引・通知なし |
 | Sent / INBOX.Sent / Sent Messages / 送信済み | 少数 | 定期同期・索引 |
-| Junk | 62572 | **同期しない**（または同期のみで索引・通知なし。要確認） |
+| Junk | 62572 | 定期同期・索引（検索の既定では対象外）・通知なし。誤判定の確認と「迷惑メールではない」操作のため、Unbox から見える必要がある |
+| Junk-prob | 不明 | Junk と同じ扱い（llmfilter が 0.5 台としたもの） |
 | Trash / ゴミ箱 / Learning.* / Drafts 類 | 少数 | 定期同期・索引は任意 |
 
 ※ フォルダ名に修正UTF-7（例 `&MLQw33ux-`）やスペースを含むものがある。パスの扱いは必ず引数分割・クォートに注意する。
@@ -80,6 +103,7 @@ Dovecot 2.4.2 の fts-flatcurve（Xapian）を部分一致あり・NFKC正規化
 | 索引器 | ローカル Maildir を読み、MIME デコード → 正規化 → SQLite に投入。新着を通知へ渡す | なし |
 | Web UI / API | 一覧・閲覧・検索・作成画面。操作は操作サービスに依頼するだけ | **持たない** |
 | 操作サービス | フラグ・移動・削除・迷惑メール判定を IMAP で、送信を SMTP で実行し、直後に同期を起動 | IMAP / SMTP（持つ） |
+| 判定 | 新着が迷惑メールかを判定し（llmfilter の後継）、迷惑メールなら操作サービスに Junk への移動を依頼する。迷惑メールでなければ通知へ渡す（第14章） | LLM API キー（持つ） |
 | 通知 | 新着のうち通知対象のものを ntfy / Web Push で送る | ntfy トークン / VAPID 鍵 |
 
 - **正本は常に VPS の IMAP。** ローカル Maildir と SQLite はキャッシュ。SQLite の索引は全件から作り直せること。
@@ -91,7 +115,7 @@ Dovecot 2.4.2 の fts-flatcurve（Xapian）を部分一致あり・NFKC正規化
 
 ### 方針：まず mbsync（isync）＋ IDLE 監視、必要になったら自作に置き換える
 - **mbsync** で取り込み専用のミラーを作る（`Sync Pull`）。ローカルの変更を VPS に書き戻さない。
-- 新着の即時検知は **goimapnotify** などの IDLE 監視ツールで、INBOX / Importants の IDLE を受けたら mbsync を該当フォルダだけ実行する。
+- 新着の即時検知は **goimapnotify** などの IDLE 監視ツールで、INBOX の IDLE を受けたら mbsync を INBOX だけ実行する。
 - それ以外のフォルダは定期実行（例：15分ごと）。
 - 操作サービスが IMAP で操作したあとは、該当フォルダの mbsync を即時に実行し、ローカルに反映させる。
 
@@ -114,7 +138,7 @@ SubFolders Verbatim
 Channel vps
 Far :vps-remote:
 Near :local:
-Patterns * !Junk
+Patterns *
 Create Near
 Expunge Near
 Sync Pull
@@ -194,12 +218,15 @@ Dovecot の全件走査（FTSなし、Junk / Trash 除外、`body` 検索）で�
 - フォルダ一覧（未読数）、メール一覧（ページング）、閲覧（テキスト / HTML の切り替え、添付ファイルのダウンロード）
 - 検索（第5章の検索構文）
 - 既読・未読、フラグ、移動、削除
-- **迷惑メール / 迷惑メールではない**ボタン → 既存の学習フロー（`Learning.Spam` / `Learning.Clean` への移動など。運用に合わせて要確認）
+- **迷惑メール / 迷惑メールではない**ボタン → `Learning.Spam` / `Learning.Clean` へ IMAP で移動する（既存の cron が学習し、Junk / INBOX へ移す）。利用者の判定は Unbox にも記録する（第14章）
+- Junk の閲覧（最近のものから。誤判定の確認用）
 - 作成・返信・全員に返信・転送（SMTP submission で送信し、送信済みフォルダに IMAP APPEND）
 - 後回しでよいもの：スレッド表示、下書きの自動保存、宛先の補完、署名の切り替え
 
 ### フロントエンドの方針
-- 攻撃面を小さくするため、サーバー側でレンダリングする HTML テンプレート＋最小限の JS を基本とする（SPA にするかはオーナーと相談）。
+- **決定：サーバー側でレンダリングする HTML テンプレート（Go の `html/template`）＋最小限の JS。**
+  - JS はビルドの工程を持たない素の JS とし、npm の依存を入れない。既読・フラグ・削除・一覧の続きの読み込みなど、部分的な更新にだけ使う。
+  - 理由：攻撃面と依存を最小にする方針、利用者が1人であること、重い処理（検索）はサーバー側にあること。SPA が勝るのはオフライン閲覧と凝った作成画面で、必要になったらその画面だけ後から作り込む。
 - 後でスマホからも使えるよう、レスポンシブにし、PWA 化できる構造にしておく（manifest、Service Worker）。
 
 ---
@@ -208,7 +235,11 @@ Dovecot の全件走査（FTSなし、Junk / Trash 除外、`body` 検索）で�
 
 ### 公開と認証
 - 全メールのコピーがインターネットから見える場所に置かれる前提で、**二重の認証**にする。
-  - Web メール自体：パスキー（WebAuthn）または TOTP。セッション Cookie は `Secure` / `HttpOnly` / `SameSite=Strict`。ログインの試行回数を制限する。
+  - Web メール自体：**パスキー（WebAuthn）のみ。TOTP・パスワードは作らない。**
+    - パスキーは複数登録する（スマホ、PC、できればハードウェアキー）。
+    - 復旧は CLI で行う：コンテナ内で登録用のワンタイム URL（数分で失効）を発行する。シェルに入れることを本人確認の代わりにし、Web 側に復旧の入口を作らない。
+  - セッション Cookie は `Secure` / `HttpOnly` / `SameSite=Strict`。ログインの試行回数を制限する。
+    - **要検証**：通知のタップ（外部アプリからの遷移）で `Strict` の Cookie が送られず、ログイン画面になるおそれがある。段階2で実機で確かめ、必要なら閲覧用は `Lax`、操作用は `Strict`＋CSRF トークンに分ける。
   - Traefik の前段：forward auth などで認証を挟む。ただし PWA の manifest、Service Worker、Web Push の購読 API がリダイレクトされて壊れないよう、除外するか、セッションを長めに取る。
 - 単一ユーザーなので、ユーザー管理機能は作らない。
 
@@ -234,14 +265,15 @@ Dovecot の全件走査（FTSなし、Junk / Trash 除外、`body` 検索）で�
 ## 8. 通知
 
 ### 流れ
-1. INBOX / Importants の IDLE で新着を検知 → 同期 → 索引
-2. 索引器が新着メールを通知サービスに渡す
-3. 通知ルールで判定し、通知対象ならスマホに送る
+1. INBOX の IDLE で新着を検知 → 同期 → 索引
+2. 索引器が新着メールを判定に渡す（第14章）。迷惑メールは Junk へ移動し、通知しない
+3. 迷惑メールでないものを通知ルールで判定し、通知対象ならスマホに送る
 4. 通知をタップすると、Web メールのそのメールが開く
 
 ### 通知ルール（初期値）
-- 対象フォルダ：INBOX、Importants
-- 迷惑メール判定のヘッダ（`X-Spam-Flag` など、llmfilter が付けるもの）が付いていたら通知しない
+- 対象フォルダ：INBOX
+- 判定（第14章）で迷惑メールとされたものは通知しない
+- 利用者が判定済みのメール（`Learning.Clean` から INBOX に戻されたもの）は、新しい UID で現れても通知しない
 - 内容：差出人、件名、そのメールを開く URL。本文は載せない。
 
 ### 届け方（段階的に）
@@ -284,10 +316,10 @@ Dovecot の全件走査（FTSなし、Junk / Trash 除外、`body` 検索）で�
 
 | 段階 | 内容 | 完了の条件 |
 |---|---|---|
-| 0 | Dovecot に専用の認証情報を追加。mbsync でミラーを作り、IDLE で新着を検知 | 全フォルダ（Junk 除く）がローカルにあり、新着が数秒で反映される |
+| 0 | Dovecot に専用の認証情報を追加。mbsync でミラーを作り、IDLE で新着を検知 | 全フォルダ（Junk を含む）がローカルにあり、新着が数秒で反映される |
 | 1 | 索引器と検索 CLI、評価ツール | 第5章の受け入れ基準を満たす。1検索1秒以内 |
 | 2 | 読み取り専用の Web UI（一覧・閲覧・検索）、認証、HTML の安全な表示 | Traefik 経由でスマホと PC から閲覧・検索できる |
-| 3 | 操作（フラグ・移動・削除・迷惑メール判定）、作成・送信 | Roundcube なしで日常の操作ができる |
+| 3 | 操作（フラグ・移動・削除・迷惑メール判定）、作成・送信。判定（第14章）をシャドーモードで動かし始める | Roundcube なしで日常の操作ができる |
 | 4 | 通知（ntfy → Web Push / PWA） | 新着から数十秒以内にスマホに通知が届き、タップでメールが開く |
 | 5 | Roundcube の停止。以降の拡張（添付ファイルの中身の索引、ローカル LLM での意味検索・要約など） | — |
 
@@ -304,12 +336,87 @@ Dovecot の全件走査（FTSなし、Junk / Trash 除外、`body` 検索）で�
 
 ---
 
-## 13. 未決事項（オーナーに確認）
+## 13. 未決事項と決定事項
 
-1. プロジェクト名
-2. Junk を同期するか（同期しても索引・通知はしない、など）
-3. 削除の扱い（VPS で消したらローカルも消すか、アーカイブとして残すか）
-4. 迷惑メールの学習フローの詳細（`Learning.Spam` / `Learning.Clean` への移動でよいか、移動後の扱い）
-5. Web メールの認証方式（パスキー / TOTP）と、Traefik の前段に挟む認証の方式
-6. フロントエンドの方針（サーバー側レンダリング中心か SPA か）
-7. 同期を mbsync で始めることの是非（最初から自作にするか）
+### 決定（2026-12）
+- プロジェクト名：Unbox
+- Junk：同期して索引する（検索の既定では対象外）。通知はしない。
+- 迷惑メールの判定と振り分け：Unbox が行う（第14章）。VPS 側には SpamAssassin を残す。
+- 学習フロー：`Learning.Spam` / `Learning.Clean` への移動（既存の cron をそのまま使う）。
+- Web メールの認証方式：パスキーのみ（第7章）。
+- フロントエンドの方針：サーバー側レンダリング＋最小限の素の JS（第6章）。
+- 運用の方針：今後メールを読むのは Unbox 経由で、IMAP を直接見るのは緊急時だけ。
+- Importants：手で移すフォルダなので、IDLE・判定・通知の対象にしない。
+- 許可した差出人の印：procmail で `X-Unbox-Trusted` ヘッダを付ける（第14章）。
+
+### 未決（オーナーに確認）
+1. 削除の扱い（VPS で消したらローカルも消すか、アーカイブとして残すか）
+2. Traefik の前段に挟む認証の方式（パスキーに対応したもの、例：Authelia / Authentik）
+3. 同期を mbsync で始めることの是非（最初から自作にするか）
+
+---
+
+## 14. 迷惑メールの判定（Unbox 側）
+
+現状の仕組みは第2章を参照。
+
+### 方針
+- **llmfilter を procmail から外し、Unbox の「判定」コンポーネントで動かす。** Junk などへの移動も Unbox が行う。
+- **フォルダへの振り分け（ML・Magazine・許可した差出人）と SpamAssassin による Junk への振り分けは、VPS の procmail に残す。** どちらも軽く、決定的で、自宅が止まっていても働くうえ、IMAP を直接見る緊急時にも整理された状態を保てるため。
+- 判定は認証情報の分離（第3章）に従う。判定プロセスは LLM API キーだけを持ち、IMAP の認証情報は持たない。フォルダの移動は操作サービスに依頼する。
+- 判定に必要な情報（`Authentication-Results`、SpamAssassin のヘッダ、`Received`、本文）はメール自体に入っているので、自宅で同期したあとに判定しても、配送時と同じ結果になる。
+  - 信頼境界（自 MX の `Authentication-Results` と最上位の `Received`）も VPS が付けたもの。
+
+### 判定の対象
+- 対象は、procmail の規則に当たらずに INBOX へ配送されたメール（第2章の 11）だけ。
+  - 今は llmfilter が全メールで API を呼んでいる。対象を絞ることで呼び出しが減る。
+- 許可した差出人の規則（第2章の 3・5）で INBOX に入ったメールは、今と同じく判定しない。
+  - 見分けるために、procmail でそれらの規則に `formail -A "X-Unbox-Trusted: <規則名>"` を足す。
+  - Unbox はこのヘッダを、自 MX（procmail）が付けたものとしてだけ信用する。外から同名のヘッダが付いてきても効かないよう、procmail の最初の規則で `formail -I X-Unbox-Trusted` を使って取り除いておく。
+- 判定しないもの：
+  - 初回同期で取り込んだ既存のメール
+  - 利用者が判定したメール（Message-ID で照合する。cron の `mv` で `Learning.Clean` から INBOX に戻ったメールは新しい UID で現れるため）
+
+### 判定と振り分け（現状のしきい値を引き継ぐ。値は設定で変えられる）
+| 判定の確率 | 移動先 | 通知 |
+|---|---|---|
+| 0.6 以上 | `Learning.Spam`（cron で SpamAssassin と bsfilter が学習し、`Junk` へ移る） | しない |
+| 0.5 以上 0.6 未満 | `Junk-prob` | しない |
+| 0.5 未満 | INBOX のまま | する |
+
+- 判定の結果（確率、理由、確定の規則か LLM か、モデル名、日時）は Unbox に記録し、一覧や閲覧の画面に出す。
+  - 配送後のメールにはヘッダを追加できない。今の `X-Spam-*` ヘッダの代わりになる。
+- **判定の記録は索引の DB とは別のファイルに置く。** 索引は作り直せるキャッシュだが、判定の記録は作り直せない「状態」なので、パスキー・通知の購読情報と同じくバックアップの対象にする（第9章）。
+- 同じメールで API を二度呼ばない（冪等。費用と負荷のため）。
+
+### 実装の段階
+1. **既存の llmfilter をそのまま呼ぶ。**
+   - 判定コンテナに Python 3 と llmfilter（標準ライブラリだけで動く）を入れる。
+   - メールを標準入力で渡して `llmfilter --json` を実行し、結果の JSON を読む。シェルは経由せず、引数を配列で渡す。
+   - **終了コードは「迷惑メールなら 0、そうでなければ 1」なので、1 をエラーとして扱わない。**
+   - llmfilter の改良を続けやすく、VPS での判定と同じコードなので比べやすい。
+2. **Go に移植する（任意）。**
+   - 第5章の MIME 解析を使い回せる。
+   - 同じメールについて、`llmfilter --explain` が出すシグナルとプロンプトが一致することを確かめながら移す。
+   - llmfilter の改良が落ち着いてからでよい。
+
+### 認証情報
+- **API キーをソースに直書きしない。**
+  - 今の llmfilter は API キーを既定値として直書きしており、`/usr/local/bin` にあるため VPS の誰でも読める。この設計メモを作るときのやりとりにも、そのソースが貼られている。
+  - **キーを作り直し**、環境変数（`LLMFILTER_KEY`）または Docker secrets で渡す。
+  - 直書きの既定値を消すまで、llmfilter のソースをこのリポジトリに入れない。
+- `~/.llmfilter/`（allowlist など）は判定コンテナにボリュームでマウントする。バックアップの対象にする。
+
+### 失敗したとき
+- API のタイムアウト・エラー：INBOX に残し、通知に「未判定」と付けて、あとで判定し直す。
+  - 今の llmfilter は確率 0.0 として素通しする。Unbox では「未判定」として記録し、判定済みと区別する。
+- 自宅側が止まっている間は判定も止まり、迷惑メールが INBOX に残る（SpamAssassin で Junk に振り分けられるものは除く）。Unbox が戻ったら未判定のものから順に判定する。
+
+### 学習
+- 「迷惑メール」ボタン → `Learning.Spam` へ移動。「迷惑メールではない」→ `Learning.Clean` へ移動。既存の cron が bsfilter と sa-learn で学習し、Junk / INBOX へ移す。
+- Unbox は利用者の判定を記録する。llmfilter の allowlist / denylist への追加や、rules.txt の見直しの材料にする（後回しでよい）。
+- （要確認）cron のスクリプトは `cur/` しか見ていない。IMAP で移動したメールが `new/` に置かれる場合は学習されないので、実機で確かめる。
+
+### 移行
+1. 段階3：**シャドーモード。** VPS の procmail はそのまま（llmfilter も動かす）。Unbox は INBOX の新着を判定して記録するだけにし、メールに付いている VPS 側の `X-Spam-Probability` と突き合わせる。
+2. 一致を確かめたら（目安：2週間）、procmail から llmfilter と第2章の 9・10 の規則を外し、`X-Unbox-Trusted` の規則を足して、Unbox の振り分けを有効にする。

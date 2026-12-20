@@ -16,7 +16,7 @@
 go build -o bin/unbox ./cmd/unbox
 
 export UNBOX_MAILDIR=/data/mail UNBOX_DB=/data/index/unbox.db
-export UNBOX_INDEX_EXCLUDE=Junk UNBOX_SEARCH_EXCLUDE=Junk,Trash,ゴミ箱
+export UNBOX_SEARCH_EXCLUDE=Junk,Trash,ゴミ箱
 
 bin/unbox index                 # Maildir と索引を同期（冪等。何度実行してもよい）
 bin/unbox index -folder INBOX   # 1フォルダだけ（IDLE で新着を受けたとき）
@@ -100,14 +100,6 @@ SPEC から一歩踏み込んで決めたこと。変えたい場合は相談し
 - **索引の更新はロックで 1 本ずつにする**（IDLE からの起動と定期実行が重なっても安全）。
 - Date ヘッダが無い・壊れているメールは、Received の日時、それも無ければ Maildir のファイル名の配送時刻を使う。
 
-## 未決事項（SPEC 13章）
+## 未決事項
 
-段階1の範囲ではどれも決めずに進められた。段階0・2に入る前に決めたい。
-
-1. Junk を同期するか（設定例では同期しない。索引は `UNBOX_INDEX_EXCLUDE` でも外せる）
-2. 削除の扱い（設定例は `Expunge Near`）
-3. 迷惑メールの学習フロー
-4. Web メールの認証方式（パスキー / TOTP）と、Traefik の前段の認証方式
-5. フロントエンドの方針（サーバー側レンダリング中心か SPA か）
-6. 同期を mbsync で始めることの是非
-7. llmfilter が付けるヘッダの名前と値（`UNBOX_SPAM_HEADERS` に入れる）
+[SPEC.md の13章](SPEC.md) を参照。迷惑メールの判定を Unbox に移す設計は14章。
