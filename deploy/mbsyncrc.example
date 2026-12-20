@@ -1,0 +1,28 @@
+# mbsync（isync）の設定例。SPEC 4章のイメージをもとにしたもの。
+# 要検証：isync のバージョンごとのキーワード（Far/Near は 1.4 以降、それ以前は Master/Slave）、
+#         Patterns の書き方、修正UTF-7 フォルダ名の扱い（1.5 の Utf8Mailboxes）、Maildir のファイル名に ,U=<uid> が入るか。
+# 取り込み専用：ローカルの変更を VPS に書き戻さない（Sync Pull）。
+
+IMAPAccount vps
+Host vps.example.net
+User alice
+PassCmd "cat /run/secrets/imap_password"
+SSLType IMAPS
+
+IMAPStore vps-remote
+Account vps
+
+MaildirStore local
+Path /data/mail/
+Inbox /data/mail/INBOX
+SubFolders Verbatim
+
+Channel vps
+Far :vps-remote:
+Near :local:
+Patterns * !Junk
+Create Near
+# 削除の扱いは未決（SPEC 13章 3）。VPS で消したらローカルも消すなら Expunge Near。
+Expunge Near
+Sync Pull
+SyncState *

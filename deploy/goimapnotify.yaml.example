@@ -1,0 +1,18 @@
+# goimapnotify の設定例（IDLE で新着を検知し、そのフォルダだけ同期して索引する）。
+# 要検証：goimapnotify のバージョンごとの書式（この例は 2.4 系の YAML）。
+# onNewMail はシェル経由で実行される。フォルダ名に空白・& を含むものはここで扱わず、定期同期に任せる。
+configurations:
+  - host: vps.example.net
+    port: 993
+    tls: true
+    tlsOptions:
+      rejectUnauthorized: true
+    username: alice
+    passwordCMD: "cat /run/secrets/imap_password"
+    boxes:
+      - mailbox: INBOX
+        onNewMail: "mbsync vps:INBOX && unbox index -q -folder INBOX"
+        onNewMailPost: SKIP
+      - mailbox: Importants
+        onNewMail: "mbsync vps:Importants && unbox index -q -folder Importants"
+        onNewMailPost: SKIP

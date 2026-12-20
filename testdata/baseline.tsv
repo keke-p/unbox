@@ -1,0 +1,15 @@
+# 受け入れ基準（SPEC 5章）。Dovecot の全件走査（FTSなし、Junk / Trash 除外、body 検索）で取った件数。
+# 使い方: UNBOX_SEARCH_EXCLUDE=Junk,Trash,... unbox eval testdata/baseline.tsv
+# ABC / ＡＢＣ の基準件数の大半は HTML のタグや URL の中の abc と見られる（Dovecot は HTML をタグごと検索する）。
+# 本文として意味のないヒットは除外して判定する：下回ったら unbox diag -field body ABC で分類を確認すること。
+# field	term	expected	note
+body	請求書	942	漢字・語の途中
+body	お知らせ	29733	ひらがな混じり
+body	アマゾン	1858	カタカナ
+body	ｱﾏｿﾞﾝ	1858	半角カナ（全角と同じ件数になること）
+body	ＡＢＣ	4341	全角英字（HTML のタグ・URL 内のヒットは除外して判定）
+body	ABC	4341	半角英字（同上）
+body	円	24799	1文字
+body	見積	826	2文字
+from	example.com	4	メールアドレス
+body	invoice	966	英単語
