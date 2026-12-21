@@ -44,7 +44,26 @@ var cellElements = map[atom.Atom]bool{
 	atom.Td: true, atom.Th: true,
 }
 
+// altElements は alt 属性の文字を本文に入れる要素。
+var altElements = map[atom.Atom]bool{
+	atom.Img: true, atom.Area: true, atom.Input: true,
+}
+
+// attrValue は今のタグの属性 key の値（文字実体参照はデコード済み）を返す。
+func attrValue(z *html.Tokenizer, key string) string {
+	for {
+		k, v, more := z.TagAttr()
+		if string(k) == key {
+			return string(v)
+		}
+		if !more {
+			return ""
+		}
+	}
+}
+
 // HTMLToText は HTML からテキストを取り出す。タグ・スクリプト・スタイル・コメントは除く。
+// 画像などの alt 属性の文字は本文に入れる。
 // 文字実体参照はデコードする。入力は UTF-8 に変換済みであること。
 func HTMLToText(src string) string {
 	z := html.NewTokenizer(strings.NewReader(src))
@@ -62,7 +81,7 @@ func HTMLToText(src string) string {
 		case html.ErrorToken:
 			return strings.TrimSpace(b.String())
 		case html.StartTagToken, html.SelfClosingTagToken:
-			name, _ := z.TagName()
+			name, hasAttr := z.TagName()
 			a := atom.Lookup(name)
 			if a == atom.Body {
 				// </head> が無い壊れた HTML でも本文を落とさない
@@ -77,6 +96,15 @@ func HTMLToText(src string) string {
 				newline()
 			} else if cellElements[a] {
 				b.WriteByte(' ')
+			}
+			// 画像の代わりの文字（alt）は本文として扱う。画像だけでできたメールマガジンでは、
+			// 価格や案内がここにしかないことが多い。
+			if hasAttr && skipDepth == 0 && altElements[a] {
+				if alt := strings.TrimSpace(attrValue(z, "alt")); alt != "" {
+					b.WriteByte(' ')
+					b.WriteString(alt)
+					b.WriteByte(' ')
+				}
 			}
 		case html.EndTagToken:
 			name, _ := z.TagName()

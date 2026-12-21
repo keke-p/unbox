@@ -120,6 +120,23 @@ func TestHTMLUnclosedHead(t *testing.T) {
 	}
 }
 
+func TestHTMLAltText(t *testing.T) {
+	got := HTMLToText(`<html><head><title>題名</title></head><body>` +
+		`<p>月額<img src="a.png" alt="3,000&#20870;から" width="1">です</p>` +
+		`<img src="pixel.gif" alt=""><a href="https://x/?q=abc"><img src=b.png alt='Click here'/></a>` +
+		`<style>img{}</style><script>var s="<img alt=bad>"</script></body>`)
+	for _, want := range []string{"3,000円から", "Click here", "月額", "です"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	for _, bad := range []string{"題名", "bad", "abc", "pixel"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("should not contain %q: %q", bad, got)
+		}
+	}
+}
+
 func TestNestedMultipart(t *testing.T) {
 	raw := `MIME-Version: 1.0
 Content-Type: multipart/mixed; boundary="outer"
