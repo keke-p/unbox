@@ -186,7 +186,83 @@ sudo doveadm auth test alice
 - **許可した差出人の印**（SPEC 14章）。procmail の最初に「外から来た `X-Unbox-Trusted` を消す」規則を足し、
   許可した差出人の規則（INBOX に入れるもの）では配送の前に `X-Unbox-Trusted` を付ける。
   シャドーモードの判定がこのメールを飛ばすようになり、API の呼び出しが減る。段階3の作業でまとめて行ってもよい。
+  書き方は 3-1。
 - **FTS（fts-flatcurve）の撤去**（SPEC 1章）。済んでいなければ。
+
+### 3-1. 許可した差出人の印の書き方（procmail）
+
+**先頭**（`LOGFILE=…` の直後、llmfilter より前）に、外から来た印を消す規則を足す。
+`formail -I` にヘッダ名だけを渡すと、同じ名前のヘッダがすべて消える。
+
+```procmail
+# 外から来た X-Unbox-Trusted は信用しない。印は下の規則だけが付ける（Unbox SPEC 14章）
+:0 fhw
+| formail -I "X-Unbox-Trusted:"
+```
+
+**INBOX に入れる規則**は、配送（`./`）を `{ … }` で包み、その中で印を付けてから配送する。
+
+```procmail
+# 許可した差出人（From）
+:0
+* ^From:.*(sender1@example.com|@example.org)
+{
+  :0 fhw
+  | formail -I "X-Unbox-Trusted: from"
+
+  :0
+  ./
+}
+
+# DMARC pass かつ許可したドメイン
+:0
+* ^Authentication-Results:.*dmarc=pass.*header.from=(example.com|example.net)
+{
+  :0 fhw
+  | formail -I "X-Unbox-Trusted: dmarc"
+
+  :0
+  ./
+}
+```
+
+- 印の値（`from`、`dmarc` など）は規則の名前にする。判定の記録に `trusted: dmarc` のように残るので、規則ごとに数えられる。
+- `f` と `w` の組み合わせでは、`formail` が失敗してもメールは元のまま次の行に進む。印が付かないだけで、INBOX には配送される。
+- 印を付けるのは差出人で決まる規則だけにする。件名だけで INBOX に入れる規則は、件名を誰でも書けるので、判定の対象に残す。
+- From だけを見る規則は、差出人を偽ったメールにも当たる。ただ、これらの規則は今も迷惑メールの振り分けより前で配送しているので、
+  判定を飛ばしても今より甘くはならない。偽装を防ぐなら、DMARC の規則の形（`Authentication-Results` で見る）に寄せる。
+- Unbox 側は既定（`UNBOX_TRUSTED_HEADER=X-Unbox-Trusted`）のままでよい。
+
+**本番の前に試す。** llmfilter を除いたコピーを、一時的な Maildir に配送させる。
+
+```sh
+mkdir -p ~/rctest
+sed -e 's#^MAILDIR=.*#MAILDIR=$HOME/rctest/#' \
+    -e 's#^LOGFILE=.*#LOGFILE=$HOME/rctest/log#' \
+    -e '/^:0fw$/,/^|llmfilter/d' ~/.procmailrc.new > ~/rctest/rc     # 変更した版を ~/.procmailrc.new に作っておく
+
+# (a) DMARC の規則に当たる既存のメール → 印が付く（example.com は規則のドメインに置き換える）
+f=$(grep -l -m1 'dmarc=pass.*header.from=example.com' ~/Maildir/cur/* | head -1)
+procmail -m ~/rctest/rc < "$f"
+
+# (b) 偽の印を付けた、どの規則にも当たらないメール → 印が消える
+printf 'X-Unbox-Trusted: forged\nFrom: x@example.invalid\nSubject: t\nDKIM-Signature: x\n\nbody\n' \
+  | procmail -m ~/rctest/rc
+
+grep -r '^X-Unbox-Trusted' ~/rctest/new ~/rctest/cur 2>/dev/null   # → (a) の X-Unbox-Trusted: dmarc の1行だけ
+```
+
+`sed` の3つめの式は、llmfilter の規則が `:0fw` と `|llmfilter …` の2行で書かれている前提。形が違えば合わせる。
+
+結果が良ければ、差し替えて片付ける。procmail は配送のたびに読み直すので、再起動は要らない。
+
+```sh
+cp -a ~/.procmailrc ~/.procmailrc.bak-$(date +%F)
+mv ~/.procmailrc.new ~/.procmailrc
+rm -r ~/rctest
+```
+
+戻すときは、`.bak-…` を `~/.procmailrc` に戻す。
 
 ---
 
