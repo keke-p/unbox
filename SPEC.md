@@ -125,7 +125,7 @@ IMAPAccount vps
 Host vps.example.net
 User alice
 PassCmd "cat /run/secrets/imap_password"
-SSLType IMAPS
+TLSType IMAPS
 
 IMAPStore vps-remote
 Account vps

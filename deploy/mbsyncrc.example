@@ -8,7 +8,7 @@ Host mail.example.net
 # ↑ TLS 証明書の名前（SAN）に合わせる。vps.example.net が証明書に無ければ検証に失敗する（docs/stage0.md の 1-2）
 User alice
 PassCmd "cat /run/secrets/imap_password"
-SSLType IMAPS
+TLSType IMAPS
 
 IMAPStore vps-remote
 Account vps
