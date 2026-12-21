@@ -1,6 +1,8 @@
 # Docker Compose の例（Traefik の背後で公開する）。リポジトリのルートで
 #   docker compose -f deploy/compose.yaml --project-directory . up -d --build
-# 要確認：Traefik のネットワーク名・エントリポイント名・証明書リゾルバ名、ホスト名。
+# 要確認：エントリポイント名・証明書リゾルバ名・ホスト名を、自宅の Traefik の設定に合わせる。
+# Traefik は network_mode: host で動かす前提。Traefik はホストからコンテナの IP に直接つなぐので、
+# Traefik と共有するネットワークは要らない。Web UI は専用のネットワーク（unbox-proxy）経由で受ける。
 services:
   web:
     build: .
@@ -19,13 +21,13 @@ services:
       - index:/data/index       # SQLite の WAL のため書き込みも必要（内容は変えない）
       - state:/data/state       # パスキー・セッション（バックアップの対象）
       - judge:/data/judge       # 判定の記録を表示する
-    networks: [traefik, internal]
+    networks: [proxy, internal]
     labels:
       - traefik.enable=true
-      - traefik.docker.network=traefik
-      - traefik.http.routers.unbox.rule=Host(`mail.example.net`)
+      - traefik.docker.network=unbox-proxy   # Traefik がつなぐネットワーク（internal ではなくこちら）
+      - traefik.http.routers.unbox.rule=Host(`unbox.example.net`)   # UNBOX_BASE_URL のホスト名
       - traefik.http.routers.unbox.entrypoints=websecure
-      - traefik.http.routers.unbox.tls.certresolver=letsencrypt
+      - traefik.http.routers.unbox.tls.certresolver=myresolver
       - traefik.http.services.unbox.loadbalancer.server.port=8080
       # 前段の認証（未決）を挟む場合。/manifest.webmanifest /sw.js /static/ /healthz は除外すること（SPEC 7章）
       # - traefik.http.routers.unbox.middlewares=forward-auth@file
@@ -126,8 +128,8 @@ secrets:
     file: ./secrets/ntfy_token
 
 networks:
-  traefik:
-    external: true
+  proxy:
+    name: unbox-proxy           # Traefik（host モード）から Web UI に届くための専用ネットワーク
   internal:
     internal: true              # Web UI と操作サービスの間だけ。外には出ない
   ntfy:

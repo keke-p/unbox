@@ -271,7 +271,7 @@ rm -r ~/rctest
 ### 4-1. リポジトリ・秘密値・設定
 
 ```sh
-git clone <このリポジトリ> /srv/unbox && cd /srv/unbox
+git clone https://github.com/keke-p/unbox.git /srv/unbox && cd /srv/unbox
 alias dc='docker compose -f deploy/compose.yaml --project-directory .'
 
 cp deploy/unbox.env.example unbox.env          # 値を埋める（下の表）
@@ -308,9 +308,18 @@ sudo chmod 400 secrets/* && sudo chmod 444 config/*
 外部ネットワーク（Compose が存在を前提にしている）：
 
 ```sh
-docker network inspect traefik >/dev/null   # 既存の Traefik のネットワーク
 docker network inspect ntfy >/dev/null 2>&1 || docker network create ntfy   # 共有の ntfy（段階4）。先に作っておく
 ```
+
+Traefik は `network_mode: host` で動かす前提。Traefik はホストからコンテナの IP に直接つなぐので、Traefik と共有するネットワークは要らない。
+Web UI は Compose が作る専用のネットワーク `unbox-proxy` で受け、ラベル `traefik.docker.network=unbox-proxy` で Traefik にそれを使わせる。
+`deploy/compose.yaml` の Web UI のラベルのうち、次の3つは自宅の Traefik の設定に合わせる。
+
+- ホスト名（`Host(...)`）：`UNBOX_BASE_URL` と同じ
+- エントリポイント（`websecure`）
+- 証明書リゾルバ（`myresolver`）
+
+> 確認済み（Traefik v3.7、host モード）：Web UI が `unbox-proxy` と内部ネットワークの両方に載っていても、Traefik は `unbox-proxy` 経由でつながる。
 
 ### 4-2. mbsync の設定
 
