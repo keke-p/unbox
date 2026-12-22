@@ -238,8 +238,10 @@ Dovecot の全件走査（FTSなし、Junk / Trash 除外、`body` 検索）で�
   - Web メール自体：**パスキー（WebAuthn）のみ。TOTP・パスワードは作らない。**
     - パスキーは複数登録する（スマホ、PC、できればハードウェアキー）。
     - 復旧は CLI で行う：コンテナ内で登録用のワンタイム URL（数分で失効）を発行する。シェルに入れることを本人確認の代わりにし、Web 側に復旧の入口を作らない。
-  - セッション Cookie は `Secure` / `HttpOnly` / `SameSite=Strict`。ログインの試行回数を制限する。
-    - **要検証**：通知のタップ（外部アプリからの遷移）で `Strict` の Cookie が送られず、ログイン画面になるおそれがある。段階2で実機で確かめ、必要なら閲覧用は `Lax`、操作用は `Strict`＋CSRF トークンに分ける。
+  - セッション Cookie は `Secure` / `HttpOnly` / `SameSite=Lax`（`UNBOX_COOKIE_SAMESITE` で `strict` にもできる）。ログインの試行回数を制限する。
+    - **検証済み（段階4）**：`Strict` だと、通知のタップ（外部アプリからの遷移）で Cookie が送られず、毎回ログイン画面になった。`Lax` にすると、そのままメールが開いた。
+    - Cookie を閲覧用と操作用に分けることはしない。書き込み（POST）は CSRF トークンと Origin の確認で守る。
+    - `Lax` で外のサイトからのリンクに Cookie が付くのは、トップレベルの GET だけ。GET で起きる変化は、メールを開いたときに既読にすることだけ（`UNBOX_MARK_READ_ON_OPEN`）。
   - Traefik の前段：forward auth などで認証を挟む。ただし PWA の manifest、Service Worker（Web Push を足すときはその購読 API も）がリダイレクトされて壊れないよう、除外するか、セッションを長めに取る。
 - 単一ユーザーなので、ユーザー管理機能は作らない。
 

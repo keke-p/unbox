@@ -37,9 +37,10 @@ func cmdServe(ctx context.Context, cfg config.Config) error {
 	}
 	defer st.Close()
 
-	sameSite := http.SameSiteStrictMode
-	if cfg.SameSite == "lax" {
-		sameSite = http.SameSiteLaxMode
+	// 既定は Lax。Strict だと通知のタップでログイン画面になる（SPEC 7章）
+	sameSite := http.SameSiteLaxMode
+	if cfg.SameSite == "strict" {
+		sameSite = http.SameSiteStrictMode
 	}
 	a, err := auth.New(auth.Config{BaseURL: base, RPName: cfg.AppName, UserName: cfg.AppName,
 		SessionTTL: cfg.SessionTTL, SameSite: sameSite}, st)

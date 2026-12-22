@@ -88,9 +88,9 @@ dc exec notify unbox notify test        # mail-new に試しの1件を送る →
 
 1. 自分宛てにメールを送る。数十秒以内に「差出人・件名」の通知が届く。
 2. 通知をタップする。ブラウザでそのメールが開く。
-   - **ログイン画面になったら**（SPEC 7章の要検証）：ほかのアプリから開くと、`SameSite=Strict` の Cookie が送られないことがある。
-     `unbox.env` に `UNBOX_COOKIE_SAMESITE=lax` を足して `dc up -d web` で作り直す。
-     書き込み（POST）は CSRF トークンと Origin の確認で守っているので、`lax` にしても安全性は落ちない。
+   - **ログイン画面になったら**（SPEC 7章）：`UNBOX_COOKIE_SAMESITE=strict` になっていないか確かめる。ほかのアプリから開くと、`SameSite=Strict` の Cookie は送られない。
+     `unbox.env` を `UNBOX_COOKIE_SAMESITE=lax`（既定）にして、`dc up -d web` で作り直す。
+     書き込み（POST）は CSRF トークンと Origin の確認で守っている。
 3. 同じメールが2回通知されないこと（同期や再索引のあとも）。
 
 ## 5. 死活監視を試す
