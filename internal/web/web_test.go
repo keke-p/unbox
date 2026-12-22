@@ -303,6 +303,10 @@ func TestAuthFlowAndPages(t *testing.T) {
 	if rec.Header().Get("Content-Security-Policy") != pageCSP {
 		t.Error("page CSP missing")
 	}
+	// 未読（請求書の件）だけに印が付く
+	if n := strings.Count(body, `class="dot"`); n != 1 || strings.Count(body, `class="unread"`) != 1 {
+		t.Errorf("unread marks = %d", n)
+	}
 	rec = e.get("/search?q=" + url.QueryEscape("請求書"))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "請求書の件") || strings.Contains(rec.Body.String(), "メンテナンス") {
 		t.Errorf("search: %d", rec.Code)

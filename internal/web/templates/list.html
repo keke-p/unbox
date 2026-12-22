@@ -9,7 +9,7 @@
 {{range .Hits}}
   <li class="{{if unread .Flags}}unread{{end}}{{if .Spam}} spam{{end}}">
     <a href="/m/{{.ID}}">
-      <span class="from">{{if flagged .Flags}}<span class="flag" title="フラグ">★</span>{{end}}{{.From}}</span>
+      <span class="from">{{if unread .Flags}}<span class="dot" role="img" aria-label="未読" title="未読"></span>{{end}}{{if flagged .Flags}}<span class="flag" title="フラグ">★</span>{{end}}{{.From}}</span>
       <span class="date">{{date .Date}}</span>
       <span class="subject">{{if .Spam}}<span class="badge">迷惑</span>{{end}}{{if .HasAttach}}<span class="clip" title="添付あり">📎</span>{{end}}{{if .Subject}}{{.Subject}}{{else}}(件名なし){{end}}</span>
       <span class="preview">{{if $.Query}}<span class="folder">{{.FolderName}}</span> {{end}}{{.Preview}}</span>

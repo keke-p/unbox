@@ -5,12 +5,14 @@
   --muted: #66707a;
   --line: #e3e6ea;
   --hover: #f3f6f9;
-  --unread: #eef4fb;
+  --unread: #e4eefa;
+  --unread-hover: #d8e6f7;
+  --unread-mark: #1a73e8;
   --warn-bg: #fff4e5;
   --font: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #16191c; --fg: #e4e7ea; --muted: #9aa3ab; --line: #2b3035; --hover: #1f2428; --unread: #1b2633; --warn-bg: #3a2c14; }
+  :root { --bg: #16191c; --fg: #e4e7ea; --muted: #9aa3ab; --line: #2b3035; --hover: #1f2428; --unread: #1c2a3a; --unread-hover: #233447; --unread-mark: #5aa2f0; --warn-bg: #3a2c14; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -47,11 +49,15 @@ main.center { display: flex; justify-content: center; align-items: center; min-h
 .list-head h1 { font-size: 1.2rem; margin: .25rem 0 .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { color: var(--muted); font-size: .85rem; }
 .messages { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.messages li { border-bottom: 1px solid var(--line); }
+.messages li { border-bottom: 1px solid var(--line); border-left: 4px solid transparent; }
 .messages a { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; padding: .5rem .5rem; color: inherit; text-decoration: none; }
 .messages a:hover { background: var(--hover); }
+.messages li.unread { border-left-color: var(--unread-mark); }
 .messages .unread a { background: var(--unread); }
+.messages .unread a:hover { background: var(--unread-hover); }
 .messages .unread .from, .messages .unread .subject { font-weight: bold; }
+.messages .unread .date { color: var(--unread-mark); font-weight: bold; }
+.messages .dot { display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: var(--unread-mark); margin-right: .4em; vertical-align: .05em; }
 .messages .from, .messages .subject, .messages .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .messages .date { color: var(--muted); font-size: .85rem; text-align: right; }
 .messages .subject { grid-column: 1 / 3; }
