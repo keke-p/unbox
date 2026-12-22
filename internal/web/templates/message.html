@@ -45,8 +45,9 @@
   </ul>
   {{end}}
   {{if eq .Mode "html"}}
-    {{if .Blocked}}<p class="notice">外部の画像 {{.Blocked}} 件を表示していません（送信者に閲覧を知らせないため）。</p>{{end}}
-    <iframe class="mail-frame" src="/m/{{.Msg.ID}}/html" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="本文"></iframe>
+    {{if .Images}}<p class="notice images">外部の画像を表示しています（送信者に、閲覧したことと端末の IP アドレスが伝わります）。 <a class="btn" href="?view=html">ブロックに戻す</a></p>
+    {{else if .Blocked}}<p class="notice images">外部の画像 {{.Blocked}} 件を表示していません（送信者に閲覧を知らせないため）。 <a class="btn" href="?view=html&amp;images=1">画像を表示</a></p>{{end}}
+    <iframe class="mail-frame" src="/m/{{.Msg.ID}}/html{{if .Images}}?images=1{{end}}" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="本文"></iframe>
   {{else}}
     <pre class="mail-text">{{.Body}}</pre>
   {{end}}

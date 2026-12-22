@@ -69,6 +69,33 @@ func TestSafeHTML(t *testing.T) {
 	}
 }
 
+func TestSafeHTMLRemoteImages(t *testing.T) {
+	raw := "Content-Type: text/html; charset=utf-8\n\n" +
+		`<img src="https://tracker.example/p.gif"><img src="//cdn.example/a.png"><img src="javascript:alert(1)">` +
+		`<img src="file:///etc/passwd"><img srcset="https://tracker.example/b.png 2x">` +
+		`<table><tr><td background="http://img.example/bg.png">x</td></tr></table><script>alert(2)</script>` + "\n"
+	v := Build([]byte(raw))
+	out, blocked := v.SafeHTMLWith(true)
+	if blocked != 2 { // javascript: と file: は解除しても出さない
+		t.Errorf("blocked = %d, want 2", blocked)
+	}
+	for _, want := range []string{`src="https://tracker.example/p.gif"`, `src="https://cdn.example/a.png"`, `background="http://img.example/bg.png"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	for _, bad := range []string{"javascript:", "file:", "srcset", "<script", "alert("} {
+		if strings.Contains(out, bad) {
+			t.Errorf("output contains %q:\n%s", bad, out)
+		}
+	}
+	// 解除しなければ今までどおり
+	out, blocked = v.SafeHTML()
+	if blocked != 6 || strings.Contains(out, "example/") {
+		t.Errorf("default: blocked = %d\n%s", blocked, out)
+	}
+}
+
 func TestBuildTextAndAttachments(t *testing.T) {
 	v := Build([]byte(htmlMail))
 	if v.From != "山田 <yamada@example.com>" {

@@ -329,6 +329,19 @@ func TestAuthFlowAndPages(t *testing.T) {
 		!strings.Contains(rec.Body.String(), "メンテナンスのお知らせ") {
 		t.Errorf("frame: %v %s", rec.Header(), rec.Body)
 	}
+	// 外部画像を今回だけ表示する
+	if b := e.get("/m/" + itoa(html)).Body.String(); !strings.Contains(b, `href="?view=html&amp;images=1"`) {
+		t.Errorf("images button missing: %s", b)
+	}
+	rec = e.get("/m/" + itoa(html) + "?view=html&images=1")
+	if b := rec.Body.String(); !strings.Contains(b, `src="/m/`+itoa(html)+`/html?images=1"`) || !strings.Contains(b, "ブロックに戻す") {
+		t.Errorf("images page: %s", b)
+	}
+	rec = e.get("/m/" + itoa(html) + "/html?images=1")
+	if rec.Header().Get("Content-Security-Policy") != frameCSPImages || rec.Header().Get("Referrer-Policy") != "no-referrer" ||
+		!strings.Contains(rec.Body.String(), `src="https://tracker.example/p.gif"`) || strings.Contains(rec.Body.String(), "<script") {
+		t.Errorf("frame with images: %v %s", rec.Header(), rec.Body)
+	}
 
 	// 添付
 	m := regexp.MustCompile(`/m/\d+/att/(\d+)`).FindStringSubmatch(e.get("/m/" + itoa(plain)).Body.String())

@@ -108,7 +108,11 @@ func (v *View) Part(index int) *mailparse.Part {
 }
 
 // SafeHTML は表示用に安全にした HTML 本文と、ブロックした外部画像の数を返す。HTML が無ければ空。
-func (v *View) SafeHTML() (string, int) {
+func (v *View) SafeHTML() (string, int) { return v.SafeHTMLWith(false) }
+
+// SafeHTMLWith は SafeHTML と同じ。remoteImages が true なら、外部の画像（http/https）を残す。
+// 利用者がそのメールで明示的に解除したときだけ使う（画像はブラウザが直接取りに行き、送信者に閲覧と IP が伝わる）。
+func (v *View) SafeHTMLWith(remoteImages bool) (string, int) {
 	var src strings.Builder
 	cids := map[string]*mailparse.Part{}
 	for _, p := range v.Msg.Parts {
@@ -123,12 +127,12 @@ func (v *View) SafeHTML() (string, int) {
 	if src.Len() == 0 {
 		return "", 0
 	}
-	rewritten, blocked := rewriteResources(src.String(), cids)
+	rewritten, blocked := rewriteResources(src.String(), cids, remoteImages)
 	return policy().Sanitize(rewritten), blocked
 }
 
-// rewriteResources は画像の参照を書き換える。
-func rewriteResources(src string, cids map[string]*mailparse.Part) (string, int) {
+// rewriteResources は画像の参照を書き換える。remote が true なら http/https の外部画像は残す（数えない）。
+func rewriteResources(src string, cids map[string]*mailparse.Part, remote bool) (string, int) {
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
 		return "", 0
@@ -155,6 +159,20 @@ func rewriteResources(src string, cids map[string]*mailparse.Part) (string, int)
 		r := strings.ToLower(strings.TrimSpace(ref))
 		return r != "" && !strings.HasPrefix(r, "cid:") && !strings.HasPrefix(r, "data:")
 	}
+	// remoteURL は残してよい外部画像の URL を返す。http/https だけ（// で始まるものは https にする）。
+	remoteURL := func(ref string) (string, bool) {
+		r := strings.TrimSpace(ref)
+		l := strings.ToLower(r)
+		switch {
+		case !remote:
+			return "", false
+		case strings.HasPrefix(l, "https://"), strings.HasPrefix(l, "http://"):
+			return r, true
+		case strings.HasPrefix(l, "//"):
+			return "https:" + r, true
+		}
+		return "", false
+	}
 
 	var walk func(n *html.Node)
 	walk = func(n *html.Node) {
@@ -166,14 +184,16 @@ func rewriteResources(src string, cids map[string]*mailparse.Part) (string, int)
 				case (n.DataAtom == atom.Img && key == "src") || key == "background":
 					if d, ok := inline(a.Val); ok {
 						a.Val = d
+					} else if u, ok := remoteURL(a.Val); ok {
+						a.Val = u
 					} else if isExternal(a.Val) {
 						blocked++
 						continue
 					} else if !strings.HasPrefix(strings.ToLower(a.Val), "data:image/") {
 						continue
 					}
-				case key == "srcset":
-					if isExternal(a.Val) {
+				case key == "srcset": // 解除しても使わない（src で足りる。中の URL を1つずつ確かめずに済む）
+					if isExternal(a.Val) && !remote {
 						blocked++
 					}
 					continue
@@ -212,7 +232,7 @@ func rewriteResources(src string, cids map[string]*mailparse.Part) (string, int)
 }
 
 // policy はメール用のサニタイズ規則。表示の崩れを抑えるため、表やインラインのスタイルは残す。
-// スタイル経由の外部読み込みは、表示側の CSP（img-src data: のみ）で止める。
+// スタイル経由の外部読み込みは、表示側の CSP（img-src data: のみ。画像を解除したときは http/https の画像だけ）で止める。
 func policy() *bluemonday.Policy {
 	p := bluemonday.UGCPolicy()
 	p.AllowDataURIImages()

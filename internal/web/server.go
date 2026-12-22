@@ -102,6 +102,10 @@ const pageCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-sr
 const frameCSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; " +
 	"base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox"
 
+// frameCSPImages は、利用者がそのメールで外部画像を解除したときの CSP。許すのは画像だけ（フォント・スタイルシートなどは読ませない）。
+const frameCSPImages = "default-src 'none'; style-src 'unsafe-inline'; img-src data: https: http:; font-src data:; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox"
+
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -204,6 +208,7 @@ type pageData struct {
 	View    *mailview.View
 	Mode    string // html / text
 	Blocked int
+	Images  bool // 外部画像を今回だけ表示する（?images=1）
 	Body    template.HTML
 	InTrash bool
 	Verdict *judge.Verdict
@@ -401,6 +406,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if d.Mode == "html" {
+		d.Images = r.URL.Query().Get("images") == "1"
 		_, d.Blocked = v.SafeHTML()
 	} else {
 		d.Body = linkify(v.Text)
@@ -441,9 +447,16 @@ func (s *Server) messageHTML(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	body, _ := mailview.Build(raw).SafeHTML()
+	// 外部画像は、利用者がそのメールの画面で解除したとき（?images=1）だけ読ませる。記録は残さない。
+	images := r.URL.Query().Get("images") == "1"
+	body, _ := mailview.Build(raw).SafeHTMLWith(images)
 	h := w.Header()
-	h.Set("Content-Security-Policy", frameCSP)
+	if images {
+		h.Set("Content-Security-Policy", frameCSPImages)
+		h.Set("Referrer-Policy", "no-referrer") // 画像の取得に Unbox の URL を付けない
+	} else {
+		h.Set("Content-Security-Policy", frameCSP)
+	}
 	h.Set("X-Frame-Options", "SAMEORIGIN")
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	w.Write([]byte(mailview.FrameDocument(body)))
