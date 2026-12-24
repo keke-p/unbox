@@ -512,16 +512,21 @@ func TestSwipeNeighbors(t *testing.T) {
 
 	// フォルダの順：新しい方の次は古い方。端ではパネルを出さない
 	b := e.get("/m/" + newer).Body.String()
-	if !strings.Contains(b, pane(older, "")) || !strings.Contains(b, "次のメール") || strings.Contains(b, "前のメール") {
+	if !strings.Contains(b, pane(older, "")) || !strings.Contains(b, "<b>次のメール") || strings.Contains(b, "<b>前のメール") {
 		t.Errorf("newer: %s", b)
 	}
 	// 前は article の左（右へスワイプで出る）、次は右
-	if strings.Index(b, "次のメール") < strings.Index(b, "</article>") {
+	if strings.Index(b, "<b>次のメール") < strings.Index(b, "</article>") {
 		t.Error("next pane must be on the right")
 	}
 	b = e.get("/m/" + older).Body.String()
-	if !strings.Contains(b, pane(newer, "")) || strings.Contains(b, "次のメール") || strings.Index(b, "前のメール") > strings.Index(b, "<article") {
+	if !strings.Contains(b, pane(newer, "")) || strings.Contains(b, "<b>次のメール") || strings.Index(b, "<b>前のメール") > strings.Index(b, "<article") {
 		t.Errorf("older: %s", b)
+	}
+
+	// PC 用のボタン：端では押せない表示にする
+	if !strings.Contains(b, `<a class="btn" href="/m/`+newer+`" title="お知らせ">← 前のメール</a>`) || !strings.Contains(b, `<span class="btn disabled">次のメール →</span>`) {
+		t.Errorf("nav buttons: %s", b)
 	}
 
 	// 検索結果の順：1件だけなら前後はない。文脈はリンクで引き継ぐ

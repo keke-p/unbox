@@ -87,9 +87,16 @@ main.center { display: flex; justify-content: center; align-items: center; min-h
 .mail-frame { width: 100%; height: calc(100vh - 260px); min-height: 400px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .mail-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font); font-size: .95rem; margin: 0; }
 
+/* 前後のメールのボタン（PC 用。タッチ端末ではスワイプを使うので出さない） */
+.msg-nav { display: flex; justify-content: flex-end; gap: .35rem; margin-bottom: .25rem; }
+.msg-nav .btn { font-size: .85rem; padding: .3em .7em; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); text-decoration: none; white-space: nowrap; }
+.msg-nav a.btn:hover { background: var(--hover); }
+.msg-nav .disabled { color: var(--muted); opacity: .5; }
+
 /* スワイプで前後のメール（タッチ端末だけ）。横スクロールなので、sandbox の iframe の上から始めても効く */
 .swipe-pane[hidden] { display: none; }
 @media (pointer: coarse) {
+  .msg-nav { display: none; }
   .swipe { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
   .swipe::-webkit-scrollbar { display: none; }
   .swipe > * { flex: 0 0 100%; min-width: 0; box-sizing: border-box; scroll-snap-align: start; scroll-snap-stop: always; }
