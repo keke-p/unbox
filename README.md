@@ -30,6 +30,7 @@ bin/unbox diag -field body 請求書
 ```
 
 設定はすべて環境変数。一覧は [deploy/unbox.env.example](deploy/unbox.env.example)。
+Docker Compose での再起動・更新・バックアップの手順は [docs/maintenance.md](docs/maintenance.md)。
 
 ### Web UI
 
