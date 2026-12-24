@@ -367,6 +367,36 @@ func (db *DB) Message(ctx context.Context, id int64) (*Hit, error) {
 	return &h, nil
 }
 
+// Neighbors は、q の一覧（Search と同じ並び）で cur の1つ上（newer）と1つ下（older）のメールを返す。無ければ nil。
+// cur 自身が q に一致しなくなっていてもよい（is:unread の結果から開いて既読になったときなど）。
+func (db *DB) Neighbors(ctx context.Context, q *Query, opt SearchOptions, cur *Hit) (newer, older *Hit, err error) {
+	from, where, args, err := db.buildSQL(ctx, q, opt)
+	if err != nil {
+		return nil, nil, err
+	}
+	args = append(args, cur.Date.Unix(), cur.ID)
+	one := func(cmp, dir string) (*Hit, error) {
+		cond := " WHERE " + strings.Join(append(where[:len(where):len(where)], "(m.date, m.id) "+cmp+" (?, ?)"), " AND ")
+		var h Hit
+		err := db.sql.QueryRowContext(ctx, "SELECT m.id, m.subject "+from+cond+
+			" ORDER BY m.date "+dir+", m.id "+dir+" LIMIT 1", args...).Scan(&h.ID, &h.Subject)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("neighbors: %w", err)
+		}
+		return &h, nil
+	}
+	if newer, err = one(">", "ASC"); err != nil {
+		return nil, nil, err
+	}
+	if older, err = one("<", "DESC"); err != nil {
+		return nil, nil, err
+	}
+	return newer, older, nil
+}
+
 // Candidate は迷惑メール判定の候補。
 type Candidate struct {
 	ID         int64

@@ -1,4 +1,7 @@
 {{define "content"}}
+{{/* 右へスワイプ＝次（一覧で1つ下）、左へスワイプ＝前（1つ上）。左右のパネルは app.js が有効にする */}}
+<div class="swipe" id="swipe">
+{{with .NextMsg}}<a class="swipe-pane" hidden href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}"><span class="swipe-label"><b>次のメール</b>{{if .Subject}}{{.Subject}}{{else}}(件名なし){{end}}</span></a>{{end}}
 <article class="message">
   <header class="msg-head">
     <h1>{{.Title}}</h1>
@@ -15,6 +18,7 @@
     {{if .CanOps}}
     <form class="actions" action="/m/{{.Msg.ID}}/do" method="post">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{if .Query}}<input type="hidden" name="q" value="{{.Query}}">{{end}}
       <a class="btn" href="/compose?reply={{.Msg.ID}}">返信</a>
       <a class="btn" href="/compose?reply={{.Msg.ID}}&amp;all=1">全員に返信</a>
       <a class="btn" href="/compose?forward={{.Msg.ID}}">転送</a>
@@ -32,8 +36,8 @@
     </form>
     {{end}}
     <nav class="tabs">
-      {{if .View.HasHTML}}<a href="?view=html"{{if eq .Mode "html"}} class="active"{{end}}>HTML</a>{{end}}
-      <a href="?view=text"{{if eq .Mode "text"}} class="active"{{end}}>テキスト</a>
+      {{if .View.HasHTML}}<a href="?view=html{{if $.Query}}&amp;q={{$.Query}}{{end}}"{{if eq .Mode "html"}} class="active"{{end}}>HTML</a>{{end}}
+      <a href="?view=text{{if $.Query}}&amp;q={{$.Query}}{{end}}"{{if eq .Mode "text"}} class="active"{{end}}>テキスト</a>
       <a href="/m/{{.Msg.ID}}/raw" target="_blank" rel="noopener">ソース</a>
     </nav>
   </header>
@@ -45,11 +49,13 @@
   </ul>
   {{end}}
   {{if eq .Mode "html"}}
-    {{if .Images}}<p class="notice images">外部の画像を表示しています（送信者に、閲覧したことと端末の IP アドレスが伝わります）。 <a class="btn" href="?view=html">ブロックに戻す</a></p>
-    {{else if .Blocked}}<p class="notice images">外部の画像 {{.Blocked}} 件を表示していません（送信者に閲覧を知らせないため）。 <a class="btn" href="?view=html&amp;images=1">画像を表示</a></p>{{end}}
+    {{if .Images}}<p class="notice images">外部の画像を表示しています（送信者に、閲覧したことと端末の IP アドレスが伝わります）。 <a class="btn" href="?view=html{{if $.Query}}&amp;q={{$.Query}}{{end}}">ブロックに戻す</a></p>
+    {{else if .Blocked}}<p class="notice images">外部の画像 {{.Blocked}} 件を表示していません（送信者に閲覧を知らせないため）。 <a class="btn" href="?view=html&amp;images=1{{if $.Query}}&amp;q={{$.Query}}{{end}}">画像を表示</a></p>{{end}}
     <iframe class="mail-frame" src="/m/{{.Msg.ID}}/html{{if .Images}}?images=1{{end}}" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="本文"></iframe>
   {{else}}
     <pre class="mail-text">{{.Body}}</pre>
   {{end}}
 </article>
+{{with .PrevMsg}}<a class="swipe-pane" hidden href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}"><span class="swipe-label"><b>前のメール</b>{{if .Subject}}{{.Subject}}{{else}}(件名なし){{end}}</span></a>{{end}}
+</div>
 {{end}}

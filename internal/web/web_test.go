@@ -503,3 +503,38 @@ func TestOpenFromNotification(t *testing.T) {
 		t.Errorf("unauth open: %s", rec.Header().Get("Location"))
 	}
 }
+
+func TestSwipeNeighbors(t *testing.T) {
+	e := setup(t)
+	e.enroll(newAuthenticator(t))
+	older, newer := itoa(e.ids["請求書の件"]), itoa(e.ids["お知らせ"])
+	pane := func(id, q string) string { return `<a class="swipe-pane" hidden href="/m/` + id + q + `">` }
+
+	// フォルダの順：新しい方の次は古い方。端ではパネルを出さない
+	b := e.get("/m/" + newer).Body.String()
+	if !strings.Contains(b, pane(older, "")) || !strings.Contains(b, "次のメール") || strings.Contains(b, "前のメール") {
+		t.Errorf("newer: %s", b)
+	}
+	// 次は article の左（右へスワイプで出る）、前は右
+	if strings.Index(b, "次のメール") > strings.Index(b, "<article") {
+		t.Error("next pane must be on the left")
+	}
+	b = e.get("/m/" + older).Body.String()
+	if !strings.Contains(b, pane(newer, "")) || strings.Contains(b, "次のメール") || strings.Index(b, "前のメール") < strings.Index(b, "</article>") {
+		t.Errorf("older: %s", b)
+	}
+
+	// 検索結果の順：1件だけなら前後はない。文脈はリンクで引き継ぐ
+	q := "?q=" + url.QueryEscape("請求書")
+	if b := e.get("/search" + q).Body.String(); !strings.Contains(strings.ToLower(b), strings.ToLower(`href="/m/`+older+q+`"`)) {
+		t.Errorf("search link: %s", b)
+	}
+	b = e.get("/m/" + older + q).Body.String()
+	if strings.Contains(b, "swipe-pane") || !strings.Contains(b, `name="q" value="請求書"`) || !strings.Contains(b, "?view=text&amp;q=") {
+		t.Errorf("search context: %s", b)
+	}
+	// 自分が条件に合わなくなっても前後を引ける（お知らせは既読なので is:unread に入らない）
+	if b := e.get("/m/" + newer + "?q=is:unread").Body.String(); !strings.Contains(b, pane(older, "?q=is%3aunread")) {
+		t.Errorf("unread context: %s", b)
+	}
+}

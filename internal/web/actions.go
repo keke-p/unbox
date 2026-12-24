@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -69,6 +70,11 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := fmt.Sprintf("/folder/%d", folderIDByPath(folders, h.FolderPath))
+	// 検索結果から開いたメールは、操作のあとも検索の文脈（スワイプの順）を保つ
+	self := fmt.Sprintf("/m/%d", id)
+	if q := r.PostFormValue("q"); q != "" {
+		self += "?q=" + url.QueryEscape(q)
+	}
 	ref := refOf(h)
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
@@ -77,13 +83,13 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	notice := ""
 	switch r.PostFormValue("action") {
 	case "read":
-		opErr, notice, back = s.Ops.Flags(ctx, ref, []string{"seen"}, nil), "flags", fmt.Sprintf("/m/%d", id)
+		opErr, notice, back = s.Ops.Flags(ctx, ref, []string{"seen"}, nil), "flags", self
 	case "unread":
 		opErr, notice = s.Ops.Flags(ctx, ref, nil, []string{"seen"}), "flags"
 	case "flag":
-		opErr, notice, back = s.Ops.Flags(ctx, ref, []string{"flagged"}, nil), "flags", fmt.Sprintf("/m/%d", id)
+		opErr, notice, back = s.Ops.Flags(ctx, ref, []string{"flagged"}, nil), "flags", self
 	case "unflag":
-		opErr, notice, back = s.Ops.Flags(ctx, ref, nil, []string{"flagged"}), "flags", fmt.Sprintf("/m/%d", id)
+		opErr, notice, back = s.Ops.Flags(ctx, ref, nil, []string{"flagged"}), "flags", self
 	case "move":
 		to := r.PostFormValue("to")
 		known := false
@@ -109,14 +115,18 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	}
 	if opErr != nil {
 		log.Printf("action %s on %d: %v", r.PostFormValue("action"), id, opErr)
-		http.Redirect(w, r, fmt.Sprintf("/m/%d?err=%s", id, errorCode(opErr)), http.StatusSeeOther)
+		http.Redirect(w, r, addParam(self, "err", errorCode(opErr)), http.StatusSeeOther)
 		return
 	}
+	http.Redirect(w, r, addParam(back, "notice", notice), http.StatusSeeOther)
+}
+
+func addParam(u, key, value string) string {
 	sep := "?"
-	if strings.Contains(back, "?") {
+	if strings.Contains(u, "?") {
 		sep = "&"
 	}
-	http.Redirect(w, r, back+sep+"notice="+notice, http.StatusSeeOther)
+	return u + sep + key + "=" + value
 }
 
 // エラーは URL にコードだけを載せる（任意の文章を差し込んだリンクを作られないように）。詳細はログに出す。

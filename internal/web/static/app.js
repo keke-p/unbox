@@ -1,4 +1,4 @@
-// Unbox: パスキー（WebAuthn）の登録とログインだけを行う最小限のスクリプト。
+// Unbox: パスキー（WebAuthn）の登録とログイン、スワイプでの前後のメールへの移動だけを行う最小限のスクリプト。
 "use strict";
 
 (function () {
@@ -101,7 +101,44 @@
     }
   }
 
+  // スワイプで前後のメールへ。本文の iframe は sandbox でタッチを受け取れないので、
+  // 左右にパネルを置いた横スクロールにし、パネルまでスクロールされたら移動する。
+  function swipe(box) {
+    const panes = [...box.querySelectorAll(".swipe-pane")];
+    const article = box.querySelector("article");
+    // スタイルが効いていないとき（マウスの端末など）は何もしない
+    if (!panes.length || getComputedStyle(box).display !== "flex") return;
+    panes.forEach((p) => (p.hidden = false));
+    const offset = (el) => el.offsetLeft - box.firstElementChild.offsetLeft;
+    let leaving = false;
+    let width = 0;
+    const center = () => {
+      leaving = false;
+      width = box.clientWidth;
+      box.scrollLeft = offset(article);
+    };
+    center();
+    window.addEventListener("pageshow", center);
+    window.addEventListener("resize", () => {
+      if (box.clientWidth !== width) center();
+    });
+    box.addEventListener("scroll", () => {
+      if (leaving || box.clientWidth !== width) return;
+      const top = Math.max(0, -box.getBoundingClientRect().top) + window.innerHeight * 0.3;
+      for (const p of panes) {
+        p.firstElementChild.style.top = top + "px"; // 長いメールの途中でも見える位置に
+        if (Math.abs(box.scrollLeft - offset(p)) < width * 0.1) {
+          leaving = true;
+          location.replace(p.href); // 履歴に積まない（戻るで一覧に戻れるように）
+          return;
+        }
+      }
+    }, { passive: true });
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
+    const sw = document.getElementById("swipe");
+    if (sw) swipe(sw);
     const l = document.getElementById("login");
     if (l) l.addEventListener("click", () => login(l));
     const r = document.getElementById("enroll");

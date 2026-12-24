@@ -212,6 +212,8 @@ type pageData struct {
 	Body    template.HTML
 	InTrash bool
 	Verdict *judge.Verdict
+	PrevMsg *index.Hit // 一覧で1つ上（新しい）のメール
+	NextMsg *index.Hit // 一覧で1つ下（古い）のメール
 
 	// 作成
 	Compose *composeForm
@@ -412,6 +414,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		d.Body = linkify(v.Text)
 	}
 	d.InTrash = s.isTrash(h.FolderPath, h.FolderName)
+	s.fillNeighbors(r, d)
 	if s.Judge != nil && h.MKey != "" {
 		if vd, err := s.Judge.Get(r.Context(), h.MKey); err == nil {
 			d.Verdict = vd
@@ -429,6 +432,21 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	s.render(w, "message", d)
+}
+
+// fillNeighbors はスワイプで開く前後のメールを探す。検索結果から開いたとき（?q=）は検索結果の順、それ以外はフォルダの順。
+// 見つけられなくてもメールは表示する。
+func (s *Server) fillNeighbors(r *http.Request, d *pageData) {
+	q, opt := &index.Query{FolderID: d.Current}, index.SearchOptions{}
+	if str := strings.TrimSpace(r.URL.Query().Get("q")); str != "" {
+		if sq, err := index.ParseQuery(str, time.Local); err == nil {
+			d.Query, q, opt.DefaultExclude = str, sq, s.SearchExclude
+		}
+	}
+	var err error
+	if d.PrevMsg, d.NextMsg, err = s.Index.Neighbors(r.Context(), q, opt, d.Msg); err != nil {
+		log.Printf("neighbors of %d: %v", d.Msg.ID, err)
+	}
 }
 
 func folderIDByPath(fs []index.FolderInfo, p string) int64 {
