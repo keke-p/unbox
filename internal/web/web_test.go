@@ -515,12 +515,12 @@ func TestSwipeNeighbors(t *testing.T) {
 	if !strings.Contains(b, pane(older, "")) || !strings.Contains(b, "次のメール") || strings.Contains(b, "前のメール") {
 		t.Errorf("newer: %s", b)
 	}
-	// 次は article の左（右へスワイプで出る）、前は右
-	if strings.Index(b, "次のメール") > strings.Index(b, "<article") {
-		t.Error("next pane must be on the left")
+	// 前は article の左（右へスワイプで出る）、次は右
+	if strings.Index(b, "次のメール") < strings.Index(b, "</article>") {
+		t.Error("next pane must be on the right")
 	}
 	b = e.get("/m/" + older).Body.String()
-	if !strings.Contains(b, pane(newer, "")) || strings.Contains(b, "次のメール") || strings.Index(b, "前のメール") < strings.Index(b, "</article>") {
+	if !strings.Contains(b, pane(newer, "")) || strings.Contains(b, "次のメール") || strings.Index(b, "前のメール") > strings.Index(b, "<article") {
 		t.Errorf("older: %s", b)
 	}
 
