@@ -1,11 +1,11 @@
 {{define "content"}}
-{{/* 右へスワイプ＝前（一覧で1つ上、新しい）、左へスワイプ＝次（1つ下、古い）。左右のパネルは app.js が有効にする */}}
+{{/* 右へスワイプ＝新しいメール（一覧で1つ上）、左へスワイプ＝古いメール（1つ下）。左右のパネルは app.js が有効にする */}}
 <div class="swipe" id="swipe">
-{{with .PrevMsg}}<a class="swipe-pane" hidden href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}"><span class="swipe-label"><b>前のメール</b>{{if .Subject}}{{.Subject}}{{else}}(件名なし){{end}}</span></a>{{end}}
+{{with .NewerMsg}}<a class="swipe-pane" hidden href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}"><span class="swipe-label"><b>新しいメール</b>{{if .Subject}}{{.Subject}}{{else}}(件名なし){{end}}</span></a>{{end}}
 <article class="message">
   <nav class="msg-nav" aria-label="前後のメール">
-    {{with .PrevMsg}}<a class="btn" href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}" title="{{.Subject}}">← 前のメール</a>{{else}}<span class="btn disabled">← 前のメール</span>{{end}}
-    {{with .NextMsg}}<a class="btn" href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}" title="{{.Subject}}">次のメール →</a>{{else}}<span class="btn disabled">次のメール →</span>{{end}}
+    {{with .NewerMsg}}<a class="btn" href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}" title="{{.Subject}}">← 新しいメール</a>{{else}}<span class="btn disabled">← 新しいメール</span>{{end}}
+    {{with .OlderMsg}}<a class="btn" href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}" title="{{.Subject}}">古いメール →</a>{{else}}<span class="btn disabled">古いメール →</span>{{end}}
   </nav>
   <header class="msg-head">
     <h1>{{.Title}}</h1>
@@ -60,6 +60,6 @@
     <pre class="mail-text">{{.Body}}</pre>
   {{end}}
 </article>
-{{with .NextMsg}}<a class="swipe-pane" hidden href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}"><span class="swipe-label"><b>次のメール</b>{{if .Subject}}{{.Subject}}{{else}}(件名なし){{end}}</span></a>{{end}}
+{{with .OlderMsg}}<a class="swipe-pane" hidden href="/m/{{.ID}}{{if $.Query}}?q={{$.Query}}{{end}}"><span class="swipe-label"><b>古いメール</b>{{if .Subject}}{{.Subject}}{{else}}(件名なし){{end}}</span></a>{{end}}
 </div>
 {{end}}

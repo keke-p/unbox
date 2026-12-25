@@ -204,16 +204,16 @@ type pageData struct {
 	Elapsed time.Duration
 
 	// 閲覧
-	Msg     *index.Hit
-	View    *mailview.View
-	Mode    string // html / text
-	Blocked int
-	Images  bool // 外部画像を今回だけ表示する（?images=1）
-	Body    template.HTML
-	InTrash bool
-	Verdict *judge.Verdict
-	PrevMsg *index.Hit // 一覧で1つ上（新しい）のメール
-	NextMsg *index.Hit // 一覧で1つ下（古い）のメール
+	Msg      *index.Hit
+	View     *mailview.View
+	Mode     string // html / text
+	Blocked  int
+	Images   bool // 外部画像を今回だけ表示する（?images=1）
+	Body     template.HTML
+	InTrash  bool
+	Verdict  *judge.Verdict
+	NewerMsg *index.Hit // 一覧で1つ上（新しい）のメール
+	OlderMsg *index.Hit // 一覧で1つ下（古い）のメール
 
 	// 作成
 	Compose *composeForm
@@ -444,7 +444,7 @@ func (s *Server) fillNeighbors(r *http.Request, d *pageData) {
 		}
 	}
 	var err error
-	if d.PrevMsg, d.NextMsg, err = s.Index.Neighbors(r.Context(), q, opt, d.Msg); err != nil {
+	if d.NewerMsg, d.OlderMsg, err = s.Index.Neighbors(r.Context(), q, opt, d.Msg); err != nil {
 		log.Printf("neighbors of %d: %v", d.Msg.ID, err)
 	}
 }
