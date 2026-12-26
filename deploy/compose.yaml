@@ -18,7 +18,7 @@ services:
     secrets: [ops_token]        # 操作サービスを呼ぶためのトークン。IMAP / SMTP の認証情報は持たない
     volumes:
       - mail:/data/mail:ro      # Web UI はメールを書き換えない
-      - index:/data/index       # SQLite の WAL のため書き込みも必要（内容は変えない）
+      - index:/data/index       # SQLite の WAL のため書き込みも必要（変えるのは既読の印だけ）
       - state:/data/state       # パスキー・セッション（バックアップの対象）
       - judge:/data/judge       # 判定の記録を表示する
     networks: [proxy, internal]

@@ -216,3 +216,47 @@ func TestCorpusAcceptance(t *testing.T) {
 		}
 	}
 }
+
+// 索引で先に付けた既読は、ファイル側の既読が変わるまで残る。
+func TestSetSeenSurvivesSync(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	writeMail(t, root, "INBOX", "new", "1.a,U=1", "Subject: x\n\nbody\n")
+	ix, db := newIndexer(t, root)
+	check := func(step, want string) {
+		t.Helper()
+		if _, err := ix.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := db.sql.QueryRow(`SELECT flags FROM messages`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: flags = %q, want %q", step, got, want)
+		}
+	}
+	cur := filepath.Join(root, "INBOX", "new", "1.a,U=1")
+	rename := func(name string) {
+		t.Helper()
+		to := filepath.Join(root, "INBOX", "cur", name)
+		os.MkdirAll(filepath.Dir(to), 0o755)
+		if err := os.Rename(cur, to); err != nil {
+			t.Fatal(err)
+		}
+		cur = to
+	}
+	check("initial", "")
+	var id int64
+	db.sql.QueryRow(`SELECT id FROM messages`).Scan(&id)
+	if err := db.SetSeen(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	check("before sync", "S")
+	rename("1.a,U=1:2,F") // 既読と関係のない変更
+	check("other flag", "FS")
+	rename("1.a,U=1:2,FS")
+	check("synced", "FS")
+	rename("1.a,U=1:2,F") // ほかのクライアントで未読に戻した
+	check("unread elsewhere", "F")
+}

@@ -162,6 +162,13 @@ func TestActionsAndSend(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `value="spam"`) || !strings.Contains(rec.Body.String(), "/compose?reply=") {
 		t.Fatalf("action buttons missing")
 	}
+	// 画面では、VPS への反映や同期を待たずに既読になる
+	if !strings.Contains(rec.Body.String(), `value="unread"`) {
+		t.Error("opened message is still shown as unread")
+	}
+	if strings.Contains(e.get("/folder/1").Body.String(), `class="unread"`) {
+		t.Error("list still shows the opened message as unread")
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for !has(st.flags(t, "INBOX", "<a@x>"), imap.FlagSeen) {
 		if time.Now().After(deadline) {
@@ -186,6 +193,15 @@ func TestActionsAndSend(t *testing.T) {
 	}
 	if rec := e.do("POST", "/m/"+plain+"/do", []byte("action=move&to=../etc&csrf="+csrf), form("")); !strings.Contains(rec.Header().Get("Location"), "err=failed") {
 		t.Errorf("move to unknown folder: %v", rec.Header())
+	}
+
+	// 未読に戻すのも、すぐ一覧に出る
+	e.do("POST", "/m/"+plain+"/do", []byte("action=unread&csrf="+csrf), form(""))
+	if !strings.Contains(e.get("/folder/1").Body.String(), `class="unread"`) {
+		t.Error("list does not show the message as unread")
+	}
+	if has(st.flags(t, "INBOX", "<a@x>"), imap.FlagSeen) {
+		t.Error("still seen on IMAP")
 	}
 
 	// 返信の作成画面

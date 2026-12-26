@@ -113,6 +113,12 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad action", http.StatusBadRequest)
 		return
 	}
+	if a := r.PostFormValue("action"); opErr == nil && (a == "read" || a == "unread") {
+		// 同期を待たずに画面に出す
+		if err := s.Index.SetSeen(ctx, id, a == "read"); err != nil {
+			log.Printf("%s in index: %v", a, err)
+		}
+	}
 	if opErr != nil {
 		log.Printf("action %s on %d: %v", r.PostFormValue("action"), id, opErr)
 		http.Redirect(w, r, addParam(self, "err", errorCode(opErr)), http.StatusSeeOther)

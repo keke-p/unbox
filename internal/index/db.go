@@ -139,6 +139,17 @@ func (db *DB) init(ctx context.Context) error {
 	return nil
 }
 
+// SetSeen は索引の上だけで既読・未読を変える。VPS への反映と同期を待たずに、画面に出すため。
+// このあと Maildir のファイル側の既読が変われば、索引器がそれに合わせる。
+func (db *DB) SetSeen(ctx context.Context, id int64, seen bool) error {
+	q := `UPDATE messages SET flags = replace(flags, 'S', '') WHERE id = ? AND instr(flags, 'S') > 0`
+	if seen {
+		q = `UPDATE messages SET flags = flags || 'S' WHERE id = ? AND instr(flags, 'S') = 0`
+	}
+	_, err := db.sql.ExecContext(ctx, q, id)
+	return err
+}
+
 // Close は索引を閉じる。
 func (db *DB) Close() error { return db.sql.Close() }
 

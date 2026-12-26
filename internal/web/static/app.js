@@ -1,4 +1,4 @@
-// Unbox: パスキー（WebAuthn）の登録とログイン、スワイプでの前後のメールへの移動だけを行う最小限のスクリプト。
+// Unbox: パスキー（WebAuthn）の登録とログイン、スワイプでの前後のメールへの移動、「戻る」での一覧の読み直しだけを行う最小限のスクリプト。
 "use strict";
 
 (function () {
@@ -149,5 +149,10 @@
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
+  });
+
+  // 「戻る」でブラウザが保存していた一覧が出たら、読み直して既読を反映する。
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && document.querySelector(".messages")) location.reload();
   });
 })();

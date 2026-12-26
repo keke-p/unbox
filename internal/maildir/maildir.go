@@ -10,6 +10,7 @@ package maildir
 import (
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -107,6 +108,16 @@ func ParseFilename(name string) (key, flags string, uid uint32) {
 		}
 	}
 	return key, flags, uid
+}
+
+// PathSeen は、メールのパス（Entry.Rel）が既読を表しているかを返す。new/ にあるものは未読。
+func PathSeen(rel string) bool {
+	dir, name := path.Split(rel)
+	if path.Base(dir) == "new" {
+		return false
+	}
+	_, flags, _ := ParseFilename(name)
+	return strings.ContainsRune(flags, 'S')
 }
 
 // List はフォルダ内のメール（cur/ と new/）を列挙する。同じキーが両方にあれば cur/ を優先する。

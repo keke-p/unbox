@@ -390,6 +390,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.markRead(r.Context(), h) // 未読の件数にも反映するため、base より先に行う
 	d, err := s.base(r, h.Subject)
 	if err != nil {
 		s.fail(w, r, err)
@@ -420,18 +421,34 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 			d.Verdict = vd
 		}
 	}
-	if s.Ops != nil && s.MarkReadOnOpen && !strings.ContainsRune(h.Flags, 'S') {
-		// 開いたら既読にする。表示は待たせない。
-		ref := refOf(h)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			defer cancel()
-			if err := s.Ops.Flags(ctx, ref, []string{"seen"}, nil); err != nil {
-				log.Printf("mark read: %v", err)
-			}
-		}()
-	}
 	s.render(w, "message", d)
+}
+
+// markRead は、開いたメールを既読にする。索引はその場で変え（一覧や件数にすぐ出る）、VPS へは裏で送って表示を待たせない。
+func (s *Server) markRead(ctx context.Context, h *index.Hit) {
+	if s.Ops == nil || !s.MarkReadOnOpen {
+		return
+	}
+	seen := strings.ContainsRune(h.Flags, 'S')
+	if seen && maildir.PathSeen(h.Path) {
+		return
+	}
+	if !seen {
+		if err := s.Index.SetSeen(ctx, h.ID, true); err != nil {
+			log.Printf("mark read in index: %v", err)
+		} else {
+			h.Flags += "S"
+		}
+	}
+	// 索引だけ既読でファイルがまだ未読のときも送る（前に VPS へ送れなかった場合のやり直し）。
+	ref := refOf(h)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := s.Ops.Flags(ctx, ref, []string{"seen"}, nil); err != nil {
+			log.Printf("mark read: %v", err)
+		}
+	}()
 }
 
 // fillNeighbors はスワイプで開く前後のメールを探す。検索結果から開いたとき（?q=）は検索結果の順、それ以外はフォルダの順。

@@ -41,9 +41,8 @@ type SyncResult struct {
 }
 
 type dbRow struct {
-	id    int64
-	path  string
-	flags string
+	id   int64
+	path string
 }
 
 type job struct {
@@ -180,14 +179,14 @@ func (ix *Indexer) syncFolder(ctx context.Context, f maildir.Folder, res *SyncRe
 	}
 
 	existing := map[string]dbRow{}
-	rows, err := ix.DB.sql.QueryContext(ctx, `SELECT id, mkey, path, flags FROM messages WHERE folder_id = ?`, fid)
+	rows, err := ix.DB.sql.QueryContext(ctx, `SELECT id, mkey, path FROM messages WHERE folder_id = ?`, fid)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var r dbRow
 		var key string
-		if err := rows.Scan(&r.id, &key, &r.path, &r.flags); err != nil {
+		if err := rows.Scan(&r.id, &key, &r.path); err != nil {
 			rows.Close()
 			return err
 		}
@@ -199,6 +198,7 @@ func (ix *Indexer) syncFolder(ctx context.Context, f maildir.Folder, res *SyncRe
 	type upd struct {
 		id          int64
 		path, flags string
+		keepSeen    bool // ファイル側の既読は変わっていない（索引の既読を残す）
 	}
 	var toUpdate []upd
 	for _, e := range entries {
@@ -208,8 +208,11 @@ func (ix *Indexer) syncFolder(ctx context.Context, f maildir.Folder, res *SyncRe
 			continue
 		}
 		delete(existing, e.Key)
-		if r.path != e.Rel || r.flags != e.Flags {
-			toUpdate = append(toUpdate, upd{r.id, e.Rel, e.Flags})
+		// フラグはファイル名に入っているので、パスが同じならファイル側は変わっていない。
+		// 索引の flags とは比べない（Web UI が先に付けた既読を、同期で戻ってくる前に消してしまうため。SetSeen）。
+		if r.path != e.Rel {
+			keep := maildir.PathSeen(r.path) == e.Seen()
+			toUpdate = append(toUpdate, upd{r.id, e.Rel, e.Flags, keep})
 		}
 	}
 	// existing に残ったものはディスクから消えたメール
@@ -224,7 +227,10 @@ func (ix *Indexer) syncFolder(ctx context.Context, f maildir.Folder, res *SyncRe
 			return err
 		}
 		for _, u := range toUpdate {
-			if _, err := tx.ExecContext(ctx, `UPDATE messages SET path = ?, flags = ? WHERE id = ?`, u.path, u.flags, u.id); err != nil {
+			unseen := strings.ReplaceAll(u.flags, "S", "")
+			if _, err := tx.ExecContext(ctx, `UPDATE messages SET path = ?,
+				flags = CASE WHEN NOT ? THEN ? WHEN instr(flags, 'S') > 0 THEN ? ELSE ? END WHERE id = ?`,
+				u.path, u.keepSeen, u.flags, unseen+"S", unseen, u.id); err != nil {
 				tx.Rollback()
 				return err
 			}
